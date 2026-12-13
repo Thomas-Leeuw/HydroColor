@@ -18,7 +18,7 @@
                     IsRunning="true"
                     HeightRequest="50"
                     WidthRequest="50"/>
-        <Label Text="{x:Static strings:Strings.SendEmailPopup_SendingEmail}" TextColor="Black" FontSize="16" HorizontalOptions="Center"/>
+        <Label Text="{x:Static strings:Strings.SendEmailPopup_SendingEmail}" TextColor="Black" FontSize="16" FontFamily="OpenSansSemibold" HorizontalOptions="Center"/>
 
         </VerticalStackLayout>
 </toolkit:Popup>

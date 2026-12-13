@@ -118,13 +118,13 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="About_HowDoesHydroColorWorkBody" xml:space="preserve">
-    <value>The methodology used by HydroColor is similar to that used with precision radiometers. HydroColor uses three images collected by the user to: (1) measure how much light is emanating from the water's surface, (2) correct that value for sun/sky glint off the surface, and (3) normalize it by the total incoming radiation. This provides a nearly illumination independent measure of the amount light reflected out of the water.</value>
+    <value>The methodology used by HydroColor is similar to that used with precision radiometers. HydroColor uses three images collected by the user to: (1) measure how much light is emanating from the water's surface, (2) correct that value for sun/sky glint off the surface, and (3) normalize it by the total incoming radiation. This provides a nearly illumination independent measure of the amount of light reflected out of the water.</value>
   </data>
   <data name="About_HowDoesHydroColorWorkTitle" xml:space="preserve">
     <value>How Does HydroColor Work?</value>
   </data>
   <data name="About_HowToUseHydroColorBody" xml:space="preserve">
-    <value>HydroColor requires that you have a photographers 18% reflectance gray card and access to deep unshaded water. HydroColor will guide you through the collection of three images. The images are processed onboard the phone to provide values of reflectance and water turbidity. The data can be viewed in the app or emailed via the Library tab.</value>
+    <value>HydroColor requires that you have a photographer's 18% reflectance gray card and access to deep unshaded water. HydroColor will guide you through the collection of three images. The images are processed onboard the phone to provide values of reflectance and water turbidity. The data can be viewed in the app or emailed via the Library tab.</value>
   </data>
   <data name="About_HowToUseHydroColorTitle" xml:space="preserve">
     <value>How to Use HydroColor</value>
@@ -201,8 +201,8 @@
   <data name="CollectData_AnalyzeImagesButton" xml:space="preserve">
     <value>Analyze Images</value>
   </data>
-  <data name="CollectData_AquiringLocationInProgress" xml:space="preserve">
-    <value>Aquiring Location ...</value>
+  <data name="CollectData_AcquiringLocationInProgress" xml:space="preserve">
+    <value>Acquiring Location...</value>
   </data>
   <data name="CollectData_DifferentCamerasDismissButton" xml:space="preserve">
     <value>OK</value>
@@ -286,7 +286,7 @@
     <value>Sky</value>
   </data>
   <data name="CollectData_SunElevationWarningBanner" xml:space="preserve">
-    <value>Now is not an ideal time for HydroColor measurments. Tap here to see why.</value>
+    <value>Now is not an ideal time for HydroColor measurements. Tap here to see why.</value>
   </data>
   <data name="CollectData_SunElevationWarningDismissButton" xml:space="preserve">
     <value>OK</value>
@@ -294,7 +294,7 @@
   <data name="CollectData_SunElevationWarningMessage_1" xml:space="preserve">
     <value>The best time for HydroColor measurements is when the sun is between 20 and 85 degrees above the horizon.
 
-The sun elevation based on the phones current location and time is</value>
+The sun elevation based on the phone's current location and time is</value>
   </data>
   <data name="CollectData_SunElevationWarningMessage_2" xml:space="preserve">
     <value>degrees.</value>
@@ -309,7 +309,7 @@ The sun elevation based on the phones current location and time is</value>
     <value>OK</value>
   </data>
   <data name="CompassCalibrationHelp_HelpMessage" xml:space="preserve">
-    <value>If the compass is not working as you expect, the phones internal compass sensor may require calibration.
+    <value>If the compass is not working as you expect, the phone's internal compass sensor may require calibration.
                 
 The calibration procedure is simple. With the compass open on the screen (in HydroColor or Maps app), wave the phone in a figure 8 pattern ensuring you invert the phone as part of the pattern.</value>
   </data>
@@ -458,7 +458,7 @@ The calibration procedure is simple. With the compass open on the screen (in Hyd
     <value>Failed to send email. The data file can be manually downloaded by connecting the phone to a computer and navigating to: Phone\\Android\\data\\com.h2optics.hydrocolor\\files\\</value>
   </data>
   <data name="FileReaderWriter_EmailFailedMessageIOS" xml:space="preserve">
-    <value>Failed to send email. The data file can be manually downloaded by connecting the phone to a computer with Itunes, than navigating to the ‘File Sharing’ tab of Itunes.</value>
+    <value>Failed to send email. The data file can be manually downloaded by connecting the phone to a computer with iTunes, then navigating to the ‘File Sharing’ tab of iTunes.</value>
   </data>
   <data name="FileReaderWriter_EmailFailedTitle" xml:space="preserve">
     <value>Email Failed</value>
@@ -523,20 +523,20 @@ The calibration procedure is simple. With the compass open on the screen (in Hyd
   <data name="Library_MissingMeasurementsLink" xml:space="preserve">
     <value>Missing Measurements?</value>
   </data>
-  <data name="Library_MissingMeasurmentsDismissButtion" xml:space="preserve">
+  <data name="Library_MissingMeasurementsDismissButton" xml:space="preserve">
     <value>OK</value>
   </data>
-  <data name="Library_MissingMeasurmentsMessageAndroid" xml:space="preserve">
+  <data name="Library_MissingMeasurementsMessageAndroid" xml:space="preserve">
     <value>HydroColor version 2.0 was a major update to how the app collects and stores data. Measurements collected with HydroColor versions before 2.0 are no longer viewable in the app. Don’t panic! The data file containing all your measurements is still available on your device.
 
-You can download the datafile containing your past measurements by connecting your Android phone to a computer. The HydroColor data files are available under &lt;your phone&gt;\\Android\\data\\com.h2optics.hydrocolor\\files\\.</value>
+You can download the data file containing your past measurements by connecting your Android phone to a computer. The HydroColor data files are available under &lt;your phone&gt;\\Android\\data\\com.h2optics.hydrocolor\\files\\.</value>
   </data>
-  <data name="Library_MissingMeasurmentsMessageIOS" xml:space="preserve">
+  <data name="Library_MissingMeasurementsMessageIOS" xml:space="preserve">
     <value>HydroColor version 2.0 was a major update to how the app collects and stores data. Measurements collected with HydroColor versions before 2.0 are no longer viewable in the app. Don’t panic! The data file containing all your measurements is still available on your device.
 
-You can download the datafile containing your past measurements by connecting your iPhone to a computer. On Mac, the HydroColor data files are available under the ‘Files’ tab. On a PC, you must connect the iPhone with iTunes, then the data file is available under ‘File Sharing’.</value>
+You can download the data file containing your past measurements by connecting your iPhone to a computer. On Mac, the HydroColor data files are available under the ‘Files’ tab. On a PC, you must connect the iPhone with iTunes, then the data file is available under ‘File Sharing’.</value>
   </data>
-  <data name="Library_MissingMeasurmentsTitle" xml:space="preserve">
+  <data name="Library_MissingMeasurementsTitle" xml:space="preserve">
     <value>Missing Data</value>
   </data>
   <data name="Library_MeasurementNotOpenedDismissButton" xml:space="preserve">
@@ -575,9 +575,9 @@ You can download the datafile containing your past measurements by connecting yo
     <value>Back</value>
   </data>
   <data name="Welcome_CollectingImagesBody" xml:space="preserve">
-    <value>HydroColor requires the collection of a gray card, water, and sky image to compute the reflectance. HydroColor uses the center of each image, show by a square over the camera preview. Ensure the area inside the square is uniformly filled with the gray card, sky, or water.
+    <value>HydroColor requires the collection of a gray card, water, and sky image to compute the reflectance. HydroColor uses the center of each image, shown by a square over the camera preview. Ensure the area inside the square is uniformly filled with the gray card, sky, or water.
 
-The gray card must be held level or placed on level surface before taking the gray card picture. Avoid imaging shadows on the gray card or debris on the water surface.</value>
+The gray card must be held level or placed on a level surface before taking the gray card picture. Avoid imaging shadows on the gray card or debris on the water surface.</value>
   </data>
   <data name="Welcome_CollectingImagesTitle" xml:space="preserve">
     <value>Collecting Images</value>
@@ -614,7 +614,7 @@ HydroColor provides reflectance measurements in the red, green, and blue color c
     <value>Welcome to HydroColor</value>
   </data>
   <data name="Welcome_WhatsNeededBody" xml:space="preserve">
-    <value>HydroColor requires a photographers 18% reflectance gray card. These are fairly standardized and only cost a few dollars. However, you must ensure the card is specified as 18% reflectance. 
+    <value>HydroColor requires a photographer's 18% reflectance gray card. These are fairly standardized and only cost a few dollars. However, you must ensure the card is specified as 18% reflectance. 
 
 You will need access to deep unshaded water. If the bottom is visible, it is too shallow to use HydroColor. Docks and piers are usually the best place to perform HydroColor measurements.</value>
   </data>

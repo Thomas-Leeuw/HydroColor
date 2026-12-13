@@ -85,15 +85,17 @@
 
                 <Grid ColumnDefinitions="*,auto" Margin="5,5">
 
-                    <!-- Opens the camera diagnostics popup. Kept faint on purpose. -->
+                    <!-- Opens the camera diagnostics popup. Kept faint on purpose.
+                         The padding and full row height give a larger area to tap than the small text itself. -->
                     <Label Grid.Column="0"
                            Text="Camera Diagnostics"
                            FontSize="12"
                            TextColor="DimGray"
                            TextDecorations="Underline"
-                           VerticalOptions="End"
+                           VerticalOptions="Fill"
+                           VerticalTextAlignment="End"
                            HorizontalOptions="Start"
-                           Margin="15,0,0,5">
+                           Padding="15,10,25,5">
                         <Label.GestureRecognizers>
                             <TapGestureRecognizer Command="{Binding ShowDiagnosticsSettingsCommand}"/>
                         </Label.GestureRecognizers>

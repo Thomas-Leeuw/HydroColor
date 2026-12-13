@@ -17,12 +17,14 @@
                TextColor="Black"/>
 
         <Grid ColumnDefinitions="*,auto">
-            <Label Grid.Column="0" Text="Camera diagnostics" TextColor="Black" VerticalOptions="Center"/>
+            <Label Grid.Column="0" Text="Camera diagnostics" TextColor="Black" VerticalOptions="Center"
+                   FontFamily="OpenSansSemibold" FontSize="15"/>
             <Switch Grid.Column="1" IsToggled="{Binding DiagnosticsOn}"/>
         </Grid>
 
         <Label Text="Shows the camera's values after each image and on the results page, and makes the sensitivity test available."
-               FontSize="12"
+               FontSize="13"
+               FontFamily="OpenSansSemibold"
                TextColor="Black"/>
 
         <Button Text="Sensitivity Test"

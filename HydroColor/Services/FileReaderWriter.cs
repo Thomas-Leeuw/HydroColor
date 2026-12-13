@@ -627,7 +627,47 @@ Your HydroColor data file is attached. Do not reply to this email.";
             }
         }
 
+        // The "Sending Email" popup while it is open, so the safety net below can close it
+        SendingEmailPopup _emailBusyPopup;
+
+        // Called from the Library page. async void, so an error here would crash the app:
+        // anything unexpected is caught and shown as "Email Failed" instead.
         public async void EmailDataFile()
+        {
+            try
+            {
+                await EmailDataFileSteps();
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    if (_emailBusyPopup != null)
+                    {
+                        await _emailBusyPopup.CloseAsync();
+                    }
+                }
+                catch
+                {
+                    // the popup was not open (or already closed)
+                }
+                _emailBusyPopup = null;
+
+                try
+                {
+                    await Shell.Current.CurrentPage.DisplayAlertAsync(Strings.FileReaderWriter_EmailFailedTitle,
+                        $"{Strings.FileReaderWriter_EmailFailedTitle}.\n\nError: {ex.Message}",
+                        Strings.FileReaderWriter_EmailFailedDismissButton);
+                }
+                catch
+                {
+                    // nothing more can be done if the alert itself fails
+                }
+            }
+        }
+
+        // The email steps: choose the address, the file name suffix, send, report the result
+        private async Task EmailDataFileSteps()
         {
             string address = await DisplayEmailAddresses();
             if (address == null) // cancelled
@@ -696,13 +736,13 @@ Your HydroColor data file is attached. Do not reply to this email.";
             }
 
 
-            var EmailBusyPopup = new SendingEmailPopup();
-            EmailBusyPopup.BindingContext = this;
+            _emailBusyPopup = new SendingEmailPopup();
+            _emailBusyPopup.BindingContext = this;
             bool EmailSent = false;
             string emailErrorDetail = "";
             // ShowPopupAsync only completes when the popup is closed, so it must not be awaited here.
             // Keep the task and await it after the popup is closed below.
-            var popupTask = Shell.Current.CurrentPage.ShowPopupAsync(EmailBusyPopup);
+            var popupTask = Shell.Current.CurrentPage.ShowPopupAsync(_emailBusyPopup);
             try
             {
                 // Note: MailKit has failed on older Android devices with an ssl handshake exception.
@@ -715,7 +755,8 @@ Your HydroColor data file is attached. Do not reply to this email.";
                 emailErrorDetail = ex.Message;
             }
 
-            await EmailBusyPopup.CloseAsync();
+            await _emailBusyPopup.CloseAsync();
+            _emailBusyPopup = null;
             await popupTask;
 
             if (EmailSent)

@@ -19,7 +19,7 @@ namespace HydroColor.Resources.Strings {
     // class via a tool like ResGen or Visual Studio.
     // To add or remove a member, edit your .ResX file then rerun ResGen
     // with the /str option, or rebuild your VS project.
-    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "17.0.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "18.0.0.0")]
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
     [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute()]
     internal class Strings {
@@ -61,7 +61,7 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to The methodology used by HydroColor is similar to that used with precision radiometers. HydroColor uses three images collected by the user to: (1) measure how much light is emanating from the water&apos;s surface, (2) correct that value for sun/sky glint off the surface, and (3) normalize it by the total incoming radiation. This provides a nearly illumination independent measure of the amount light reflected out of the water..
+        ///   Looks up a localized string similar to The methodology used by HydroColor is similar to that used with precision radiometers. HydroColor uses three images collected by the user to: (1) measure how much light is emanating from the water&apos;s surface, (2) correct that value for sun/sky glint off the surface, and (3) normalize it by the total incoming radiation. This provides a nearly illumination independent measure of the amount of light reflected out of the water..
         /// </summary>
         internal static string About_HowDoesHydroColorWorkBody {
             get {
@@ -79,7 +79,7 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to HydroColor requires that you have a photographers 18% reflectance gray card and access to deep unshaded water. HydroColor will guide you through the collection of three images. The images are processed onboard the phone to provide values of reflectance and water turbidity. The data can be viewed in the app or emailed via the Library tab..
+        ///   Looks up a localized string similar to HydroColor requires that you have a photographer&apos;s 18% reflectance gray card and access to deep unshaded water. HydroColor will guide you through the collection of three images. The images are processed onboard the phone to provide values of reflectance and water turbidity. The data can be viewed in the app or emailed via the Library tab..
         /// </summary>
         internal static string About_HowToUseHydroColorBody {
             get {
@@ -203,7 +203,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("CaptureImage_CaptureFailedDismissButton", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to The image could not be captured. Please try again..
         /// </summary>
@@ -212,7 +212,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("CaptureImage_CaptureFailedMessage", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Capture Failed.
         /// </summary>
@@ -221,7 +221,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("CaptureImage_CaptureFailedTitle", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Compass Not Working?.
         /// </summary>
@@ -304,20 +304,20 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Acquiring Location....
+        /// </summary>
+        internal static string CollectData_AcquiringLocationInProgress {
+            get {
+                return ResourceManager.GetString("CollectData_AcquiringLocationInProgress", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Analyze Images.
         /// </summary>
         internal static string CollectData_AnalyzeImagesButton {
             get {
                 return ResourceManager.GetString("CollectData_AnalyzeImagesButton", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Aquiring Location ....
-        /// </summary>
-        internal static string CollectData_AquiringLocationInProgress {
-            get {
-                return ResourceManager.GetString("CollectData_AquiringLocationInProgress", resourceCulture);
             }
         }
         
@@ -329,7 +329,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("CollectData_DifferentCamerasDismissButton", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to The gray card, sky and water images were not all taken with the same camera lens, so they cannot be compared. Please retake the images..
         /// </summary>
@@ -338,7 +338,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("CollectData_DifferentCamerasMessage", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Different Cameras.
         /// </summary>
@@ -347,7 +347,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("CollectData_DifferentCamerasTitle", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Enter in decimal degrees, negative is South..
         /// </summary>
@@ -565,7 +565,7 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Now is not an ideal time for HydroColor measurments. Tap here to see why..
+        ///   Looks up a localized string similar to Now is not an ideal time for HydroColor measurements. Tap here to see why..
         /// </summary>
         internal static string CollectData_SunElevationWarningBanner {
             get {
@@ -585,7 +585,7 @@ namespace HydroColor.Resources.Strings {
         /// <summary>
         ///   Looks up a localized string similar to The best time for HydroColor measurements is when the sun is between 20 and 85 degrees above the horizon.
         ///
-        ///The sun elevation based on the phones current location and time is.
+        ///The sun elevation based on the phone&apos;s current location and time is.
         /// </summary>
         internal static string CollectData_SunElevationWarningMessage_1 {
             get {
@@ -630,7 +630,7 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to If the compass is not working as you expect, the phones internal compass sensor may require calibration.
+        ///   Looks up a localized string similar to If the compass is not working as you expect, the phone&apos;s internal compass sensor may require calibration.
         ///                
         ///The calibration procedure is simple. With the compass open on the screen (in HydroColor or Maps app), wave the phone in a figure 8 pattern ensuring you invert the phone as part of the pattern..
         /// </summary>
@@ -659,15 +659,6 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Gray Card.
-        /// </summary>
-        internal static string Data_GrayCard {
-            get {
-                return ResourceManager.GetString("Data_GrayCard", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to Backscatter.
         /// </summary>
         internal static string Data_CardBackscatterTitle {
@@ -675,7 +666,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("Data_CardBackscatterTitle", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to 1/m (red).
         /// </summary>
@@ -684,7 +675,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("Data_CardBackscatterUnits", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to SPM.
         /// </summary>
@@ -693,7 +684,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("Data_CardSPMTitle", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Turbidity.
         /// </summary>
@@ -702,7 +693,16 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("Data_CardTurbidityTitle", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Gray Card.
+        /// </summary>
+        internal static string Data_GrayCard {
+            get {
+                return ResourceManager.GetString("Data_GrayCard", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   Looks up a localized string similar to Remote sensing reflectance (1/sr).
         /// </summary>
@@ -711,7 +711,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("Data_ReflectanceChartTitle", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Blue.
         /// </summary>
@@ -1073,7 +1073,7 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Failed to send email. The data file can be manually downloaded by connecting the phone to a computer with Itunes, than navigating to the ‘File Sharing’ tab of Itunes..
+        ///   Looks up a localized string similar to Failed to send email. The data file can be manually downloaded by connecting the phone to a computer with iTunes, then navigating to the ‘File Sharing’ tab of iTunes..
         /// </summary>
         internal static string FileReaderWriter_EmailFailedMessageIOS {
             get {
@@ -1134,7 +1134,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("FileReaderWriter_InvalidEmailDismissButton", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to An email address must contain an @ symbol. Please check the address and try again..
         /// </summary>
@@ -1143,7 +1143,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("FileReaderWriter_InvalidEmailMessage", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Invalid Email Address.
         /// </summary>
@@ -1152,7 +1152,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("FileReaderWriter_InvalidEmailTitle", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Cancel.
         /// </summary>
@@ -1262,6 +1262,42 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to OK.
+        /// </summary>
+        internal static string Library_MeasurementNotOpenedDismissButton {
+            get {
+                return ResourceManager.GetString("Library_MeasurementNotOpenedDismissButton", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to This measurement could not be read from the data file. It has not been deleted and is still included when you email the data file..
+        /// </summary>
+        internal static string Library_MeasurementNotOpenedMessage {
+            get {
+                return ResourceManager.GetString("Library_MeasurementNotOpenedMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Cannot Open Measurement.
+        /// </summary>
+        internal static string Library_MeasurementNotOpenedTitle {
+            get {
+                return ResourceManager.GetString("Library_MeasurementNotOpenedTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to OK.
+        /// </summary>
+        internal static string Library_MissingMeasurementsDismissButton {
+            get {
+                return ResourceManager.GetString("Library_MissingMeasurementsDismissButton", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Missing Measurements?.
         /// </summary>
         internal static string Library_MissingMeasurementsLink {
@@ -1271,108 +1307,36 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to OK.
+        ///   Looks up a localized string similar to HydroColor version 2.0 was a major update to how the app collects and stores data. Measurements collected with HydroColor versions before 2.0 are no longer viewable in the app. Don’t panic! The data file containing all your measurements is still available on your device.
+        ///
+        ///You can download the data file containing your past measurements by connecting your Android phone to a computer. The HydroColor data files are available under &lt;your phone&gt;\\Android\\data\\com.h2optics.hydrocolor\\files\\..
         /// </summary>
-        internal static string Library_MissingMeasurmentsDismissButtion {
+        internal static string Library_MissingMeasurementsMessageAndroid {
             get {
-                return ResourceManager.GetString("Library_MissingMeasurmentsDismissButtion", resourceCulture);
+                return ResourceManager.GetString("Library_MissingMeasurementsMessageAndroid", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to HydroColor version 2.0 was a major update to how the app collects and stores data. Measurements collected with HydroColor versions before 2.0 are no longer viewable in the app. Don’t panic! The data file containing all your measurements is still available on your device.
         ///
-        ///You can download the datafile containing your past measurements by connecting your Android phone to a computer. The HydroColor data files are available under &lt;your phone&gt;\\Android\\data\\com.h2optics.hydrocolor\\files\\..
+        ///You can download the data file containing your past measurements by connecting your iPhone to a computer. On Mac, the HydroColor data files are available under the ‘Files’ tab. On a PC, you must connect the iPhone with iTunes, then the d [rest of string was truncated]&quot;;.
         /// </summary>
-        internal static string Library_MissingMeasurmentsMessageAndroid {
+        internal static string Library_MissingMeasurementsMessageIOS {
             get {
-                return ResourceManager.GetString("Library_MissingMeasurmentsMessageAndroid", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to HydroColor version 2.0 was a major update to how the app collects and stores data. Measurements collected with HydroColor versions before 2.0 are no longer viewable in the app. Don’t panic! The data file containing all your measurements is still available on your device.
-        ///
-        ///You can download the datafile containing your past measurements by connecting your iPhone to a computer. On Mac, the HydroColor data files are available under the ‘Files’ tab. On a PC, you must connect the iPhone with iTunes, then the da [rest of string was truncated]&quot;;.
-        /// </summary>
-        internal static string Library_MissingMeasurmentsMessageIOS {
-            get {
-                return ResourceManager.GetString("Library_MissingMeasurmentsMessageIOS", resourceCulture);
+                return ResourceManager.GetString("Library_MissingMeasurementsMessageIOS", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Missing Data.
         /// </summary>
-        internal static string Library_MissingMeasurmentsTitle {
+        internal static string Library_MissingMeasurementsTitle {
             get {
-                return ResourceManager.GetString("Library_MissingMeasurmentsTitle", resourceCulture);
+                return ResourceManager.GetString("Library_MissingMeasurementsTitle", resourceCulture);
             }
         }
         
-        /// <summary>
-        ///   Looks up a localized string similar to OK.
-        /// </summary>
-        internal static string Library_MeasurementNotOpenedDismissButton {
-            get {
-                return ResourceManager.GetString("Library_MeasurementNotOpenedDismissButton", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to This measurement could not be read from the data file. It has not been deleted and is still included when you email the data file..
-        /// </summary>
-        internal static string Library_MeasurementNotOpenedMessage {
-            get {
-                return ResourceManager.GetString("Library_MeasurementNotOpenedMessage", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Cannot Open Measurement.
-        /// </summary>
-        internal static string Library_MeasurementNotOpenedTitle {
-            get {
-                return ResourceManager.GetString("Library_MeasurementNotOpenedTitle", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to OK.
-        /// </summary>
-        internal static string Library_UnreadableMeasurementsDismissButton {
-            get {
-                return ResourceManager.GetString("Library_UnreadableMeasurementsDismissButton", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Unreadable measurements: {0}. Tap for details..
-        /// </summary>
-        internal static string Library_UnreadableMeasurementsLink {
-            get {
-                return ResourceManager.GetString("Library_UnreadableMeasurementsLink", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Some lines in the data file could not be read and are not shown in this list (count: {0})..
-        /// </summary>
-        internal static string Library_UnreadableMeasurementsMessage {
-            get {
-                return ResourceManager.GetString("Library_UnreadableMeasurementsMessage", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Unreadable Measurements.
-        /// </summary>
-        internal static string Library_UnreadableMeasurementsTitle {
-            get {
-                return ResourceManager.GetString("Library_UnreadableMeasurementsTitle", resourceCulture);
-            }
-        }
-
         /// <summary>
         ///   Looks up a localized string similar to No Measurements to Display.
         /// </summary>
@@ -1381,7 +1345,7 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("Library_NoMeasurements", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Swipe a row left to delete.
         /// </summary>
@@ -1390,7 +1354,45 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("Library_SwipeToDeleteHint", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to OK.
+        /// </summary>
+        internal static string Library_UnreadableMeasurementsDismissButton {
+            get {
+                return ResourceManager.GetString("Library_UnreadableMeasurementsDismissButton", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unreadable measurements: {0}. Tap for details..
+        /// </summary>
+        internal static string Library_UnreadableMeasurementsLink {
+            get {
+                return ResourceManager.GetString("Library_UnreadableMeasurementsLink", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Some lines in the data file could not be read and are not shown in this list (count: {0}). This can happen if the phone&apos;s language or region was changed after they were saved, or if the file was damaged.
+        ///
+        /// They have not been deleted. They are still in the data file and are included when you email it..
+        /// </summary>
+        internal static string Library_UnreadableMeasurementsMessage {
+            get {
+                return ResourceManager.GetString("Library_UnreadableMeasurementsMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unreadable Measurements.
+        /// </summary>
+        internal static string Library_UnreadableMeasurementsTitle {
+            get {
+                return ResourceManager.GetString("Library_UnreadableMeasurementsTitle", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   Looks up a localized string similar to Sending Email ....
         /// </summary>
@@ -1410,9 +1412,9 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to HydroColor requires the collection of a gray card, water, and sky image to compute the reflectance. HydroColor uses the center of each image, show by a square over the camera preview. Ensure the area inside the square is uniformly filled with the gray card, sky, or water.
+        ///   Looks up a localized string similar to HydroColor requires the collection of a gray card, water, and sky image to compute the reflectance. HydroColor uses the center of each image, shown by a square over the camera preview. Ensure the area inside the square is uniformly filled with the gray card, sky, or water.
         ///
-        ///The gray card must be held level or placed on level surface before taking the gray card picture. Avoid imaging shadows on the gray card or debris on the water surface..
+        ///The gray card must be held level or placed on a level surface before taking the gray card picture. Avoid imaging shadows on the gray card or debris on the water surface..
         /// </summary>
         internal static string Welcome_CollectingImagesBody {
             get {
@@ -1515,7 +1517,7 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to HydroColor requires a photographers 18% reflectance gray card. These are fairly standardized and only cost a few dollars. However, you must ensure the card is specified as 18% reflectance. 
+        ///   Looks up a localized string similar to HydroColor requires a photographer&apos;s 18% reflectance gray card. These are fairly standardized and only cost a few dollars. However, you must ensure the card is specified as 18% reflectance. 
         ///
         ///You will need access to deep unshaded water. If the bottom is visible, it is too shallow to use HydroColor. Docks and piers are usually the best place to perform HydroColor measurements..
         /// </summary>

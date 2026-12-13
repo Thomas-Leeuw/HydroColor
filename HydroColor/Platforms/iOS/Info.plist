@@ -23,12 +23,12 @@
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>HydroColor uses location information to calculate the direction images must be taken.</string>
+	<string>HydroColor uses location information to calculate the direction in which images must be taken.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<array>
 		<dict>
 			<key>TemporaryFullAccuracyUsageDescription</key>
-			<string>HydroColor uses location information to calculate the direction images must be taken.</string>
+			<string>HydroColor uses location information to calculate the direction in which images must be taken.</string>
 		</dict>
 	</array>
 	<key>UIApplicationSceneManifest</key>
@@ -54,6 +54,10 @@
 	<string>This app uses the camera to take pictures of a gray card, sky, and water. The camera data is the basis for the measurement.</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.H2Optics.HydroColor</string>
 	<key>CFBundleDisplayName</key>

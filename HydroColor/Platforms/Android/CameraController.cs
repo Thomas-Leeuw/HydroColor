@@ -94,6 +94,12 @@ namespace HydroColor.Platforms.Android
                 {
                     lock (mCameraStateLock)
                     {
+                        // The page was left (or the app backgrounded) before the camera finished opening: close it again
+                        if (!IsOpen)
+                        {
+                            try { camera.Close(); } catch { }
+                            return;
+                        }
                         mCameraDevice = camera;
                         StartCaptureSessionPreview();
                     }
@@ -113,10 +119,19 @@ namespace HydroColor.Platforms.Android
                 }
             };
 
-            // Open the camera
-            StartBackgroundThread();
-            cameraManager.OpenCamera(cameraID, StateCallback, mBackgroundHandler);
+            // Open the camera. Marked open before asking for it, so a fast "opened" callback sees it.
             IsOpen = true;
+            StartBackgroundThread();
+            try
+            {
+                cameraManager.OpenCamera(cameraID, StateCallback, mBackgroundHandler);
+            }
+            catch
+            {
+                IsOpen = false;
+                StopBackgroundThread();
+                throw;
+            }
 
             return true;
         }
@@ -181,6 +196,12 @@ namespace HydroColor.Platforms.Android
                 {
                     lock (mCameraStateLock)
                     {
+                        // The camera was closed while the session was being set up
+                        if (mCameraDevice == null)
+                        {
+                            try { cameraCaptureSession.Close(); } catch { }
+                            return;
+                        }
                         CaptureRequest.Builder mPreviewRequestBuilder = mCameraDevice.CreateCaptureRequest(CameraTemplate.Preview);
                         mPreviewRequestBuilder.AddTarget(mOutputSurface);
                         cameraCaptureSession.SetRepeatingRequest(mPreviewRequestBuilder.Build(), null, mBackgroundHandler);
@@ -685,7 +706,7 @@ namespace HydroColor.Platforms.Android
                 // CloseCamera can be called from a camera callback (disconnected, error, configure failed),
                 // which runs on this background thread. A thread cannot wait for itself to finish, so only
                 // wait when called from another thread, and never wait indefinitely.
-                bool calledFromBackgroundThread = Java.Lang.Thread.CurrentThread().Id == thread.Id;
+                bool calledFromBackgroundThread = Java.Lang.Thread.CurrentThread().Equals(thread);
                 if (!calledFromBackgroundThread)
                 {
                     thread.Join(2000);
@@ -700,17 +721,25 @@ namespace HydroColor.Platforms.Android
             IsOpen = false;
             lock (mCameraStateLock)
             {
+                // Close the session, the camera and the image readers, and release the preview surface, so their
+                // large native image buffers are freed now rather than whenever the garbage collector runs.
+                // A new set is created each time the camera opens (each visit to the capture page, each return to the app).
+                try { mCaptureSession?.Close(); } catch { }
+                mCaptureSession = null;
+
                 if (mCameraDevice != null)
                 {
-                    try
-                    {
-                        mCameraDevice.Close();
-                    }
-                    catch
-                    {
-                    }
+                    try { mCameraDevice.Close(); } catch { }
                     mCameraDevice = null;
                 }
+
+                try { mRawImageReader?.Close(); } catch { }
+                mRawImageReader = null;
+                try { mJpegImageReader?.Close(); } catch { }
+                mJpegImageReader = null;
+
+                try { mOutputSurface?.Release(); } catch { }
+                mOutputSurface = null;
             }
             StopBackgroundThread();
         }

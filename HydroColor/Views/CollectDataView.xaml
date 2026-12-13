@@ -25,7 +25,7 @@
             EventName="Appearing"
             BindingContext="{Binding Path=BindingContext, Source={x:Reference CollectDataContentPage}, x:DataType=views:CollectDataView}"
             Command="{Binding ViewAppearingCommand}"/>
-        <toolkit:StatusBarBehavior StatusBarColor="Black" StatusBarStyle="LightContent"/>
+        <!-- The status bar behavior is added in code, on Android only (see CollectDataView.xaml.cs) -->
     </ContentPage.Behaviors>
 
     <ContentPage.Resources>
@@ -271,7 +271,7 @@
 
             <!-- Location: tap a coordinate to type a new value; Refresh asks the phone for its position again -->
             <Border Grid.Row="4" Grid.ColumnSpan="3" Margin="10,4" Padding="12,8"
-                    Background="#1C1C1E" Stroke="#3A3A3C" StrokeThickness="1">
+                    Background="#2C2C2E" Stroke="#48484A" StrokeThickness="1">
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="10"/>
                 </Border.StrokeShape>
@@ -317,7 +317,7 @@
                                FontSize="13"
                                FontAttributes="Italic"
                                TextColor="LightGray"
-                               Text="{x:Static strings:Strings.CollectData_AquiringLocationInProgress}"
+                               Text="{x:Static strings:Strings.CollectData_AcquiringLocationInProgress}"
                                IsVisible="{Binding CanCheckLocation, Converter={StaticResource InvertedBoolConverter}}"/>
 
                     <!-- Right: refresh the position, or the spinner while the phone is finding it -->
@@ -327,7 +327,7 @@
                                  HeightRequest="40"
                                  Padding="8"
                                  CornerRadius="20"
-                                 BackgroundColor="#3A3A3C"
+                                 BackgroundColor="#48484A"
                                  VerticalOptions="Center"
                                  SemanticProperties.Description="{x:Static strings:Strings.CollectData_RefreshLocationButton}"
                                  Command="{Binding GetCurrentLocationCommand}"

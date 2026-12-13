@@ -64,7 +64,26 @@ namespace HydroColor.ViewModels
 
             HideWelcomeScreenChecked = Preferences.Default.Get(PreferenceKeys.HideWelcomeScreen, false);
 
-            CarouselPositionChanged();
+            OnCarouselPositionChanged(CarouselPosition);
+        }
+
+        // A tap within this time of the previous page change is ignored, so a new change never starts
+        // while the slide animation of the last one is still running
+        static readonly TimeSpan PageChangeLockout = TimeSpan.FromMilliseconds(400);
+        DateTime _lastPageChange = DateTime.MinValue;
+        bool _leaving;
+
+        // True while the slide animation of the last page change may still be running
+        public bool PageChangeInProgress => DateTime.UtcNow - _lastPageChange < PageChangeLockout;
+
+        bool TryStartPageChange()
+        {
+            if (DateTime.UtcNow - _lastPageChange < PageChangeLockout)
+            {
+                return false;
+            }
+            _lastPageChange = DateTime.UtcNow;
+            return true;
         }
 
         [RelayCommand]
@@ -72,11 +91,14 @@ namespace HydroColor.ViewModels
         {
             if (CarouselPosition + 1 < WelcomePages.Count)
             {
-                int initialPosition = CarouselPosition;
-                CarouselPosition++;               
+                if (TryStartPageChange())
+                {
+                    CarouselPosition++;
+                }
             }
-            else
+            else if (!_leaving)
             {
+                _leaving = true;   // ignore a second tap on Start
                 Preferences.Default.Set(PreferenceKeys.HideWelcomeScreen, HideWelcomeScreenChecked);
                 await Shell.Current.GoToAsync("//MainTabView");
             }
@@ -85,18 +107,17 @@ namespace HydroColor.ViewModels
         [RelayCommand]
         public void BackButtonClick()
         {
-            if (CarouselPosition - 1 >= 0)
+            if (CarouselPosition - 1 >= 0 && TryStartPageChange())
             {
                 CarouselPosition--;
             }
         }
 
-        [RelayCommand]
-        void CarouselPositionChanged()
+        // Buttons follow the view model's position (the view model, not the carousel, decides the page)
+        partial void OnCarouselPositionChanged(int value)
         {
-            BackButtonVisible = CarouselPosition != 0;
-            NextButtonText = CarouselPosition == WelcomePages.Count - 1 ? Strings.Welcome_StartButton : Strings.Welcome_NextButton;
-
+            BackButtonVisible = value != 0;
+            NextButtonText = value == WelcomePages.Count - 1 ? Strings.Welcome_StartButton : Strings.Welcome_NextButton;
         }
 
         [RelayCommand]

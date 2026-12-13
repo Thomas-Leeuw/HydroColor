@@ -89,7 +89,8 @@ namespace HydroColor.Services
                     RGBImages.Blue[pixelRow, pixelCol] = imageData[row + Boffset[0], col + Boffset[1]];
 
                     // take average of the two green pixels
-                    RGBImages.Green[pixelRow, pixelCol] = (UInt16)(((float)G1 + (float)G2) / 2);
+                    // Round to nearest, halves to even, so the average of the two greens is not biased low
+                    RGBImages.Green[pixelRow, pixelCol] = (UInt16)Math.Round((G1 + G2) / 2.0);
 
                     /* Writing out raw image data for troubleshooting
                     G1Image[pixelRow, pixelCol] = imageData[row + G1offset[0], col + G1offset[1]];
@@ -219,44 +220,49 @@ namespace HydroColor.Services
             return medians;
         }
 
-        public UInt16 GetMedian(UInt16[,] Data, int PixleSquareSize)
+        public double GetMedian(UInt16[,] Data, int PixelSquareSize)
         {
-            int startRow = Data.GetLength(0) / 2 - PixleSquareSize / 2;
-            int endRow = Data.GetLength(0) / 2 + PixleSquareSize / 2;
-            int startCol = Data.GetLength(1) / 2 - PixleSquareSize / 2;
-            int endCol = Data.GetLength(1) / 2 + PixleSquareSize / 2;
+            int startRow = Data.GetLength(0) / 2 - PixelSquareSize / 2;
+            int endRow = Data.GetLength(0) / 2 + PixelSquareSize / 2;
+            int startCol = Data.GetLength(1) / 2 - PixelSquareSize / 2;
+            int endCol = Data.GetLength(1) / 2 + PixelSquareSize / 2;
 
-            List<UInt16> pixels = new();
+            UInt16[] pixels = new UInt16[(endRow - startRow + 1) * (endCol - startCol + 1)];
+            int i = 0;
 
             for (int row = startRow; row <= endRow; row++)
             {
                 for (int col = startCol; col <= endCol; col++)
                 {
-                    pixels.Add(Data[row, col]);
+                    pixels[i++] = Data[row, col];
                 }
             }
-            return MedianOfList(pixels);
+            return InterpolatedMedian(pixels);
         }
 
-        private UInt16 MedianOfList(List<UInt16> numbers)
+        // Median of whole-number values, interpolated to a fraction of a count.
+        // Each value v stands for the range v-0.5 to v+0.5; the median is the point that splits the pixels in half,
+        // placed proportionally inside the range of the value where the halfway point falls.
+        // Never more than 0.5 from the ordinary median; equals v exactly when all pixels are v.
+        // Works for any number of pixels, even or odd.
+        private static double InterpolatedMedian(UInt16[] values)
         {
-            if (numbers == null || numbers.Count == 0)
+            int n = values.Length;
+            if (n == 0)
             {
                 return 0;
             }
 
-            numbers = numbers.OrderBy(n => n).ToList();
+            Array.Sort(values);
 
-            var halfIndex = numbers.Count() / 2;
+            double half = n / 2.0;
+            UInt16 v = values[(int)Math.Ceiling(half) - 1];   // the value where the halfway point falls
 
-            if (numbers.Count() % 2 == 0)
-            {
-                return (UInt16)(((float)numbers[halfIndex] + (float)numbers[halfIndex - 1]) / 2.0);
-            }
-            else
-            {
-                return numbers[halfIndex];
-            }
+            int firstIndex = Array.IndexOf(values, v);         // number of pixels below v
+            int lastIndex = Array.LastIndexOf(values, v);
+            int countAtV = lastIndex - firstIndex + 1;
+
+            return v - 0.5 + (half - firstIndex) / countAtV;
         }
     }
 }

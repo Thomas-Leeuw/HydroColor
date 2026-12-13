@@ -13,15 +13,15 @@
 
     <Grid RowDefinitions="*,Auto" x:Name="TestGrid">
         <CarouselView Grid.Row="0"
+                      x:Name="WelcomeCarousel"
                       HorizontalOptions="Fill"
                       VerticalOptions="Fill"
                       IsBounceEnabled="False"
                       Loop="False"
                       IsSwipeEnabled="False"
                       ItemsSource="{Binding WelcomePages}"
-                      PositionChangedCommand="{Binding CarouselPositionChangedCommand}"
-                      IndicatorView="CarouselIndicator"
-                      Position="{Binding CarouselPosition, Mode=TwoWay}">
+                      PositionChanged="WelcomeCarousel_PositionChanged"
+                      IndicatorView="CarouselIndicator">
             <CarouselView.ItemTemplate>
                 <DataTemplate x:DataType="models:WelcomePageModel">
                     <ScrollView Orientation="Vertical">

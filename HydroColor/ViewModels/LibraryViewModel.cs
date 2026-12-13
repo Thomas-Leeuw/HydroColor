@@ -101,14 +101,14 @@ namespace HydroColor.ViewModels
             string messageBody;
 
 #if ANDROID
-                messageBody = Strings.Library_MissingMeasurmentsMessageAndroid;
+                messageBody = Strings.Library_MissingMeasurementsMessageAndroid;
 #endif
 
 #if IOS
-            messageBody = Strings.Library_MissingMeasurmentsMessageIOS;
+            messageBody = Strings.Library_MissingMeasurementsMessageIOS;
 #endif
 
-            await Shell.Current.CurrentPage.DisplayAlertAsync(Strings.Library_MissingMeasurmentsTitle, messageBody , Strings.Library_MissingMeasurmentsDismissButtion);
+            await Shell.Current.CurrentPage.DisplayAlertAsync(Strings.Library_MissingMeasurementsTitle, messageBody , Strings.Library_MissingMeasurementsDismissButton);
 
         }
     }
