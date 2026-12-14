@@ -110,10 +110,43 @@ namespace HydroColor.ViewModels
         // true while OpenCameraPreview is running, so two triggers cannot open the camera twice
         bool _openingCamera;
 
+        // The window whose Resumed event is subscribed. Kept here because Shell.Current can already be gone
+        // when the page unloads while Android is destroying the activity.
+        Window _resumedWindow;
+
         public CaptureImageViewModel()
         {
             camControl.ImageCaptureCompletedEvent += ImageCaptureCompleted;
+#if ANDROID
+            camControl.PreviewFailedEvent += PreviewFailed;
+#endif
         }
+
+#if ANDROID
+        // how many times the camera has been reopened on this page after the preview failed to start
+        int _previewRetries;
+
+        // The camera could not start its preview and has been closed. Open it again, a limited number of times.
+        void PreviewFailed(object sender, EventArgs e)
+        {
+            MainThread.BeginInvokeOnMainThread(async () =>
+            {
+                if (_previewRetries >= 3)
+                {
+                    return;
+                }
+                _previewRetries++;
+
+                // give the page layout time to settle, since a resize during camera setup is what makes it fail
+                await Task.Delay(150);
+
+                if (_pageActive && CameraPreviewLayoutFinished)
+                {
+                    await OpenCameraPreview();
+                }
+            });
+        }
+#endif
 
         // need to wait for the layout to finish before opening the camera
         async partial void OnCameraPreviewLayoutFinishedChanged(bool value)
@@ -207,8 +240,15 @@ namespace HydroColor.ViewModels
             ShowNumericTiltAndHeading = CameraDiagnostics.Enabled;
 
             // Reopen the camera if needed when the app returns to the foreground
-            Shell.Current.Window.Resumed -= Window_Resumed;
-            Shell.Current.Window.Resumed += Window_Resumed;
+            if (_resumedWindow != null)
+            {
+                _resumedWindow.Resumed -= Window_Resumed;
+            }
+            _resumedWindow = Shell.Current?.Window;
+            if (_resumedWindow != null)
+            {
+                _resumedWindow.Resumed += Window_Resumed;
+            }
 
             if (CurrentLocation.Latitude == 0 || CurrentLocation.Longitude == 0)
             {
@@ -236,7 +276,11 @@ namespace HydroColor.ViewModels
         void ViewUnloaded()
         {
             _pageActive = false;
-            Shell.Current.Window.Resumed -= Window_Resumed;
+            if (_resumedWindow != null)
+            {
+                _resumedWindow.Resumed -= Window_Resumed;
+                _resumedWindow = null;
+            }
 
             ToggleCompass(SensorControl.STOP);
             ToggleOrientation(SensorControl.STOP);

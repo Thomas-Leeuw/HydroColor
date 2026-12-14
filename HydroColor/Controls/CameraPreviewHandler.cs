@@ -61,6 +61,15 @@ namespace HydroColor.Handlers
                     preview.LayoutFinished = false;
                 }
             });
+
+            // Android resets the surface to the view's size when the view is resized; put the camera size back
+            platformView.SurfaceSizeChangedEvent += ((object sender, EventArgs e) =>
+            {
+                if (((IElementHandler)this).VirtualView is CameraPreview preview)
+                {
+                    preview.CameraControl?.ApplyPreviewBufferSize();
+                }
+            });
 #endif
         }
 

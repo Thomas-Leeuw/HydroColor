@@ -19,10 +19,17 @@ namespace HydroColor.Platforms.Android
     public class CameraController
     {
         public event EventHandler<ImageCaptureEventArgs> ImageCaptureCompletedEvent;
+
+        // Raised after the preview could not be started and the camera has been closed
+        public event EventHandler PreviewFailedEvent;
         public HydroColorRawImageData mImageDataModel;
 
         AutoFitTextureView mTextureView;
         Surface mOutputSurface;
+
+        // The camera picture size chosen for the preview. Android resets the preview surface to the view's own
+        // size whenever the view is resized, so this is applied again just before the camera session is created.
+        Size mPreviewSize;
 
         HandlerThread mBackgroundThread;
         Handler mBackgroundHandler;
@@ -167,8 +174,14 @@ namespace HydroColor.Platforms.Android
         void StartCaptureSessionPreview()
         {
 
+            // The view may have been resized since the size was set, which resets the surface to the view's size
+            ApplyPreviewBufferSize();
+
             // This is the output Surface we need to start preview.
-            mOutputSurface = new Surface(mTextureView.SurfaceTexture);
+            // Kept in local variables as well, so the session below always uses the camera and surface it was created with.
+            Surface previewSurface = new Surface(mTextureView.SurfaceTexture);
+            mOutputSurface = previewSurface;
+            CameraDevice sessionCamera = mCameraDevice;
 
             OnImageAvailableListener mOnImageAvailableListener = new OnImageAvailableListener
             {
@@ -189,6 +202,10 @@ namespace HydroColor.Platforms.Android
             mJpegImageReader = CreateImageReader(mOnImageAvailableListener, ImageFormatType.Jpeg);
             CreateCaptureRequest();
 
+            // The preview request is built now, from the same surface object that is given to the session below
+            CaptureRequest.Builder previewBuilder = sessionCamera.CreateCaptureRequest(CameraTemplate.Preview);
+            previewBuilder.AddTarget(previewSurface);
+            CaptureRequest previewRequest = previewBuilder.Build();
 
             CameraPreviewStateListener cameraPreviewStateListener = new CameraPreviewStateListener
             {
@@ -196,22 +213,39 @@ namespace HydroColor.Platforms.Android
                 {
                     lock (mCameraStateLock)
                     {
-                        // The camera was closed while the session was being set up
-                        if (mCameraDevice == null)
+                        // The camera was closed, or closed and opened again, while this session was being set up
+                        if (mCameraDevice == null || mCameraDevice != sessionCamera)
                         {
                             try { cameraCaptureSession.Close(); } catch { }
                             return;
                         }
-                        CaptureRequest.Builder mPreviewRequestBuilder = mCameraDevice.CreateCaptureRequest(CameraTemplate.Preview);
-                        mPreviewRequestBuilder.AddTarget(mOutputSurface);
-                        cameraCaptureSession.SetRepeatingRequest(mPreviewRequestBuilder.Build(), null, mBackgroundHandler);
-                        mCaptureSession = cameraCaptureSession;
+
+                        try
+                        {
+                            cameraCaptureSession.SetRepeatingRequest(previewRequest, null, mBackgroundHandler);
+                            mCaptureSession = cameraCaptureSession;
+                            return;
+                        }
+                        catch (System.Exception ex)
+                        {
+                            // Seen on Android 17: the session is configured but the preview request is refused.
+                            // The camera is closed and reopened below.
+                            try { global::Android.Util.Log.Error("HydroColor", "Camera preview could not be started: " + ex.Message); } catch { }
+                        }
                     }
-                    
+
+                    // The preview could not be started. Close the camera rather than let the error end the app,
+                    // and tell the page so it can open the camera again.
+                    CloseCamera();
+                    PreviewFailedEvent?.Invoke(this, EventArgs.Empty);
                 },
                 OnConfigureFailedAction = captureSession =>
                 {
+                    // Android refused the session, for example because the preview view was resized while the
+                    // session was being set up. Close the camera and tell the page so it can open it again.
+                    try { global::Android.Util.Log.Error("HydroColor", "Camera session configuration failed"); } catch { }
                     CloseCamera();
+                    PreviewFailedEvent?.Invoke(this, EventArgs.Empty);
                 },
                 OnClosedAction = captureSession =>
                 {
@@ -239,7 +273,7 @@ namespace HydroColor.Platforms.Android
 
             // Create a CameraCaptureSession for camera preview.
             mCameraDevice.CreateCaptureSession(new List<Surface>() {
-                    mOutputSurface,
+                    previewSurface,
                     mJpegImageReader.Surface,
                     mRawImageReader.Surface},
                     cameraPreviewStateListener, mBackgroundHandler);
@@ -589,7 +623,22 @@ namespace HydroColor.Platforms.Android
         public void SetTextureView(AutoFitTextureView textureView)
         {
             mTextureView = textureView;
-            ConfigureTextureViewSize(GetRearFacingCameraCharacteristics());
+            mPreviewSize = ConfigureTextureViewSize(GetRearFacingCameraCharacteristics());
+        }
+
+        // Sets the preview surface back to the camera picture size
+        public void ApplyPreviewBufferSize()
+        {
+            try
+            {
+                if (mPreviewSize != null && mPreviewSize.Width > 0 && mPreviewSize.Height > 0)
+                {
+                    mTextureView?.SurfaceTexture?.SetDefaultBufferSize(mPreviewSize.Width, mPreviewSize.Height);
+                }
+            }
+            catch
+            {
+            }
         }
 
         public AutoFitTextureView GetTextureView()
@@ -648,29 +697,44 @@ namespace HydroColor.Platforms.Android
 
         Size ChooseOptimalSize(Size[] choices, int width, int height, Size aspectRatio)
         {
-            // Collect the supported resolutions that are at least as big as the preview Surface
+            // The preview does not need the camera's full resolution, so sizes above this are not used
+            const int maxPreviewWidth = 1920;
+            const int maxPreviewHeight = 1440;
+
+            // Sizes with the wanted shape. A small tolerance is allowed because the largest picture
+            // (for example 4080 x 3072) is often not exactly the same shape as the smaller 4:3 sizes.
+            double wantedRatio = (double)aspectRatio.Width / aspectRatio.Height;
+            List<Size> sameShape = new List<Size>();
             List<Size> bigEnough = new List<Size>();
-            int w = aspectRatio.Width;
-            int h = aspectRatio.Height;
             foreach (Size option in choices)
             {
-                if (option.Height == option.Width * h / w &&
-                    option.Width >= width && option.Height >= height)
+                double ratio = (double)option.Width / option.Height;
+                if (System.Math.Abs(ratio - wantedRatio) > 0.02 * wantedRatio ||
+                    option.Width > maxPreviewWidth || option.Height > maxPreviewHeight)
+                {
+                    continue;
+                }
+
+                sameShape.Add(option);
+                if (option.Width >= width && option.Height >= height)
                 {
                     bigEnough.Add(option);
                 }
             }
 
-            // Pick the smallest of those, assuming we found any
             if (bigEnough.Count > 0)
             {
+                // the smallest size that still fills the view
                 return (Size)Collections.Min(bigEnough, new CompareSizesByArea());
             }
-            else
+            if (sameShape.Count > 0)
             {
-                // None found
-                return choices[0];
+                // none fills the view: the largest one with the right shape
+                return (Size)Collections.Max(sameShape, new CompareSizesByArea());
             }
+
+            // None found
+            return choices[0];
         }
 
 

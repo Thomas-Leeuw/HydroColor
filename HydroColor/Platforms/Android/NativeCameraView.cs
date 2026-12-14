@@ -10,6 +10,7 @@ namespace HydroColor.Platforms.Android
     {
         public event EventHandler LayoutFinishedEvent;
         public event EventHandler SurfaceDestroyedEvent;
+        public event EventHandler SurfaceSizeChangedEvent;
         public AutoFitTextureView textureView { get; private set; }
 
         View view;
@@ -60,6 +61,7 @@ namespace HydroColor.Platforms.Android
 
         public void OnSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height)
         {
+            SurfaceSizeChangedEvent?.Invoke(this, EventArgs.Empty);
         }
     }
 
