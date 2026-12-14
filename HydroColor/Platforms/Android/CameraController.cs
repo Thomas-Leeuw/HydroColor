@@ -334,8 +334,26 @@ namespace HydroColor.Platforms.Android
             }
             else
             {
-                // Get thumbnail size jpeg
-                imageSize = sizes.OrderBy(x => System.Math.Abs(x.Width * (x.Height - 512))).First();
+                // The thumbnail has the same shape as the raw image, so it shows the same picture as the preview
+                // (a 16:9 size would cut off the sides). The smallest such size at least 512 high is used;
+                // if none is that high, the largest. Sizes above 1536 high are not used for a thumbnail.
+                Size rawSize = map.GetOutputSizes((int)ImageFormatType.RawSensor).OrderByDescending(element => element.Width * element.Height).First();
+                double wantedRatio = (double)rawSize.Width / rawSize.Height;
+                List<Size> sameShape = sizes.Where(s => System.Math.Abs((double)s.Width / s.Height - wantedRatio) <= 0.02 * wantedRatio
+                                                        && s.Height <= 1536).ToList();
+
+                if (sameShape.Count > 0)
+                {
+                    List<Size> highEnough = sameShape.Where(s => s.Height >= 512).ToList();
+                    imageSize = highEnough.Count > 0
+                        ? highEnough.OrderBy(s => s.Width * s.Height).First()
+                        : sameShape.OrderByDescending(s => s.Width * s.Height).First();
+                }
+                else
+                {
+                    // no suitable size with the raw image's shape: choose as before
+                    imageSize = sizes.OrderBy(x => System.Math.Abs(x.Width * (x.Height - 512))).First();
+                }
             }
 
             ImageReader imageReader = ImageReader.NewInstance(imageSize.Width, imageSize.Height, imageFormat, 1);
@@ -430,7 +448,7 @@ namespace HydroColor.Platforms.Android
             }
             else if (newImage.Format == ImageFormatType.Jpeg)
             {
-                mImageDataModel.JpegImage = imageData;
+                mImageDataModel.JpegImage = ShrinkThumbnail(imageData);
             }
 
             newImage.Close();
@@ -448,6 +466,107 @@ namespace HydroColor.Platforms.Android
             {
                 OnImageCaptureCompleted();
             }
+        }
+
+        // Reduces the camera's JPEG to a small thumbnail, longest side 512 pixels as on iOS, keeping the
+        // camera's metadata (exposure, date, orientation and so on). The picture is only used for display.
+        // Returns the original if anything goes wrong.
+        static byte[] ShrinkThumbnail(byte[] jpeg)
+        {
+            const int maxSide = 512;
+
+            try
+            {
+                // The picture's size, without decoding it
+                BitmapFactory.Options bounds = new BitmapFactory.Options { InJustDecodeBounds = true };
+                BitmapFactory.DecodeByteArray(jpeg, 0, jpeg.Length, bounds);
+                int longestSide = System.Math.Max(bounds.OutWidth, bounds.OutHeight);
+                if (longestSide <= maxSide)
+                {
+                    return jpeg; // already small, or the size could not be read
+                }
+
+                // The metadata block is copied unchanged. Without it the picture's orientation would be lost,
+                // so in that case the original is kept.
+                byte[] metadata = FindMetadataSegment(jpeg);
+                if (metadata == null)
+                {
+                    return jpeg;
+                }
+
+                // Decode at a reduced size (a power of two), then scale to the exact size
+                int sampleSize = 1;
+                while (longestSide / (sampleSize * 2) >= maxSide)
+                {
+                    sampleSize *= 2;
+                }
+
+                using Bitmap decoded = BitmapFactory.DecodeByteArray(jpeg, 0, jpeg.Length, new BitmapFactory.Options { InSampleSize = sampleSize });
+                if (decoded == null)
+                {
+                    return jpeg;
+                }
+
+                float scale = System.Math.Min(1f, (float)maxSide / System.Math.Max(decoded.Width, decoded.Height));
+                Matrix transform = new Matrix();
+                transform.PostScale(scale, scale);
+
+                using Bitmap thumbnail = Bitmap.CreateBitmap(decoded, 0, 0, decoded.Width, decoded.Height, transform, true);
+                using MemoryStream output = new MemoryStream();
+                thumbnail.Compress(Bitmap.CompressFormat.Jpeg, 85, output);
+                byte[] small = output.ToArray();
+
+                // The new file: its first two bytes (start of a JPEG), the metadata block, then the rest
+                byte[] result = new byte[small.Length + metadata.Length];
+                System.Array.Copy(small, 0, result, 0, 2);
+                System.Array.Copy(metadata, 0, result, 2, metadata.Length);
+                System.Array.Copy(small, 2, result, 2 + metadata.Length, small.Length - 2);
+                return result;
+            }
+            catch
+            {
+                return jpeg;
+            }
+        }
+
+        // Returns the metadata block of a JPEG (its Exif segment, including the segment's marker),
+        // or null if there is none
+        static byte[] FindMetadataSegment(byte[] jpeg)
+        {
+            if (jpeg.Length < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8)
+            {
+                return null; // not a JPEG
+            }
+
+            int position = 2;
+            while (position + 4 <= jpeg.Length && jpeg[position] == 0xFF)
+            {
+                int marker = jpeg[position + 1];
+                if (marker == 0xDA || marker == 0xD9)
+                {
+                    break; // the picture data starts here; no metadata block was found before it
+                }
+
+                int length = (jpeg[position + 2] << 8) | jpeg[position + 3]; // includes these two length bytes
+                if (length < 2 || position + 2 + length > jpeg.Length)
+                {
+                    break;
+                }
+
+                bool isMetadata = marker == 0xE1 && length >= 8 &&
+                                  jpeg[position + 4] == 'E' && jpeg[position + 5] == 'x' &&
+                                  jpeg[position + 6] == 'i' && jpeg[position + 7] == 'f';
+                if (isMetadata)
+                {
+                    byte[] segment = new byte[length + 2];
+                    System.Array.Copy(jpeg, position, segment, 0, segment.Length);
+                    return segment;
+                }
+
+                position += 2 + length;
+            }
+
+            return null;
         }
 
         private void OnImageCaptureCompleted()
@@ -556,6 +675,25 @@ namespace HydroColor.Platforms.Android
             d.Add("Row length (bytes)", () => mImageDataModel.RowStride);
             d.Add("Pixel array size", () => c.Get(CameraCharacteristics.SensorInfoPixelArraySize));
             d.Add("Active area", () => c.Get(CameraCharacteristics.SensorInfoActiveArraySize));
+            d.Add("Active area, raw", () => c.Get(CameraCharacteristics.SensorInfoPreCorrectionActiveArraySize));
+            d.Add("Raw margin", () =>
+            {
+                // The color pattern is defined from the top-left of the raw active area. If the raw image is
+                // larger than that area and the area starts at an odd row or column, the colors are read
+                // from the wrong positions.
+                var area = (global::Android.Graphics.Rect)c.Get(CameraCharacteristics.SensorInfoPreCorrectionActiveArraySize);
+                if (area == null)
+                {
+                    return null;
+                }
+                if (mImageDataModel.ImageWidth == area.Width() && mImageDataModel.ImageHeight == area.Height())
+                {
+                    return "none (the raw image is the active area)";
+                }
+                bool odd = area.Left % 2 != 0 || area.Top % 2 != 0;
+                return $"active area starts at {area.Left}, {area.Top}: " +
+                       (odd ? "ODD offset, colors may be read from the wrong positions" : "even offset, colors not affected");
+            });
             d.Add("Sensor pixel mode", () => OperatingSystem.IsAndroidVersionAtLeast(31) ? Describe(r.Get(CaptureResult.SensorPixelMode), "default", "maximum resolution") : null);
             d.Add("Black level, fixed", () => $"{blackLevel.GetOffsetForIndex(0, 0)} {blackLevel.GetOffsetForIndex(1, 0)} {blackLevel.GetOffsetForIndex(0, 1)} {blackLevel.GetOffsetForIndex(1, 1)}");
             d.Add("Black level, this capture", () => r.Get(CaptureResult.SensorDynamicBlackLevel)?.ToArray<float>());

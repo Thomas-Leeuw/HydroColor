@@ -4,6 +4,14 @@ namespace HydroColor.Services
 {
     public class BayerPatternDemosaic
     {
+        // The measured area is a square at the center of the image. Its side is this fraction of the
+        // image's shortest side. The square drawn over the camera preview uses the same fraction.
+        public const double MeasuredSquareFraction = 0.25;
+
+        // The square drawn over the camera preview is slightly larger than the measured square (this fraction
+        // of the preview's width), so a target that fills the drawn square is sure to fill the measured one.
+        public const double DrawnSquareFraction = 0.30;
+
         public ColorChannelData<UInt16[,]> Bayer2RGB(UInt16[,] imageData, int ImageHeight, int ImageWidth, BayerFilterType bayerFilterType)
         {
             int[] Roffset = new int[2];
@@ -210,13 +218,14 @@ namespace HydroColor.Services
             // Demosaic Bayer filter pattern
             ColorChannelData<UInt16[,]> RGBImages = BPD.Bayer2RGB(reshapedImageData, rawImage.ImageHeight, rawImage.ImageWidth, rawImage.BayerFilterPattern);
 
-            // Only use the center of the image. Take a square at the center 1/4 the size of the smallest dimension.
+            // Only use the center of the image: a square whose side is a fraction of the smallest dimension
             int minDimension = Math.Min(RGBImages.Red.GetLength(0), RGBImages.Red.GetLength(1));
+            int squareSize = (int)(minDimension * MeasuredSquareFraction);
 
             ColorChannelData<double> medians = new();
-            medians.Red = BPD.GetMedian(RGBImages.Red, minDimension / 4);
-            medians.Green = BPD.GetMedian(RGBImages.Green, minDimension / 4);
-            medians.Blue = BPD.GetMedian(RGBImages.Blue, minDimension / 4);
+            medians.Red = BPD.GetMedian(RGBImages.Red, squareSize);
+            medians.Green = BPD.GetMedian(RGBImages.Green, squareSize);
+            medians.Blue = BPD.GetMedian(RGBImages.Blue, squareSize);
             return medians;
         }
 

@@ -437,6 +437,11 @@ namespace HydroColor.ViewModels
                 used.Add("USED sensitivity", () => image.SensorSensitivity);
                 used.Add("USED black level (R G B)", () => new[] { b.Red, b.Green, b.Blue });
                 used.Add("USED median count (R G B)", () => new[] { m.Red, m.Green, m.Blue });
+                used.Add("Measured square (raw pixels)", () =>
+                {
+                    int side = 2 * ((int)(Math.Min(image.RawImageWidth, image.RawImageHeight) / 2 * BayerPatternDemosaic.MeasuredSquareFraction) + 1);
+                    return $"{side} x {side} centered in {image.RawImageWidth} x {image.RawImageHeight}";
+                });
 
                 // The light level of this image, from the same function the measurement uses
                 used.Add("Computed light level (R G B)", () =>

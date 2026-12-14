@@ -146,6 +146,9 @@ namespace HydroColor.Platforms.iOS
             mCALayer.AddSublayer(mPreviewLayer);
             mCaptureSession.StartRunning();
 
+            // An earlier capture leaves the exposure frozen; each time the camera opens it starts automatic again
+            RestoreAutoExposure();
+
             return true;
         }
 
@@ -242,7 +245,7 @@ namespace HydroColor.Platforms.iOS
                 {
                     try
                     {
-                        TakeRAWImage();
+                        CapturePhoto(CreateCapturePhotoSettings());
                     }
                     catch (Exception ex)
                     {
@@ -279,15 +282,53 @@ namespace HydroColor.Platforms.iOS
 
         public void TakeRAWImage()
         {
-            // Start each capture with empty image data, so a result is never completed with parts of an earlier capture
-            mImageData = new HydroColorRawImageData();
+            // The exact ISO and exposure time are only available from the live camera, not from the photo
+            // (the photo's values are rounded). So the exposure is frozen at its current values first, and the
+            // photo is taken once the camera reports that the frozen values are in effect. The values read
+            // just before the capture then belong to the captured frame even if the light was changing.
 
             // Create the setting used for image capture, they can only be used once
             AVCapturePhotoSettings capturePhotoSettings = CreateCapturePhotoSettings();
 
+            if (mCameraDevice.IsExposureModeSupported(AVCaptureExposureMode.Custom) &&
+                mCameraDevice.LockForConfiguration(out NSError error))
+            {
+                try
+                {
+                    mCameraDevice.LockExposure(AVCaptureDevice.ExposureDurationCurrent, AVCaptureDevice.ISOCurrent, (syncTime) =>
+                    {
+                        try
+                        {
+                            CapturePhoto(capturePhotoSettings);
+                        }
+                        catch (Exception ex)
+                        {
+                            ReportCaptureFailed(ex.Message);
+                        }
+                    });
+                    return;
+                }
+                catch
+                {
+                    // the exposure could not be frozen: capture as before
+                }
+                finally
+                {
+                    mCameraDevice.UnlockForConfiguration();
+                }
+            }
+
+            CapturePhoto(capturePhotoSettings);
+        }
+
+        // Takes the photo with the exposure the camera has now
+        void CapturePhoto(AVCapturePhotoSettings capturePhotoSettings)
+        {
+            // Start each capture with empty image data, so a result is never completed with parts of an earlier capture
+            mImageData = new HydroColorRawImageData();
+
             // Trigger image capture
             mPhotoOutput.CapturePhoto(settings: capturePhotoSettings, mCaptureDelegate);
-            
         }
 
         public void CloseCamera()

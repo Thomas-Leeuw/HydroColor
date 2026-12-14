@@ -137,11 +137,11 @@
 
                 <!-- The square that was measured -->
                 <Border Grid.Column="0"
-                        StrokeThickness="{OnPlatform 5, iOS=5, Android=3}"
+                        StrokeThickness="3"
                         VerticalOptions="Center"
                         HorizontalOptions="Center"
-                        WidthRequest="{Binding Source={x:Reference GrayCardImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='Image'}"
-                        HeightRequest="{Binding Source={x:Reference GrayCardImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='Image'}"
+                        WidthRequest="{Binding Source={x:Reference GrayCardImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='Image'}"
+                        HeightRequest="{Binding Source={x:Reference GrayCardImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='Image'}"
                         Stroke="{Binding GrayCardImageSquareColor}"
                         BackgroundColor="Transparent">
                     <Border.StrokeShape>
@@ -163,11 +163,11 @@
                 </Border>
 
                 <Border Grid.Column="1"
-                        StrokeThickness="{OnPlatform 5, iOS=5, Android=3}"
+                        StrokeThickness="3"
                         VerticalOptions="Center"
                         HorizontalOptions="Center"
-                        WidthRequest="{Binding Source={x:Reference WaterImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='Image'}"
-                        HeightRequest="{Binding Source={x:Reference WaterImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='Image'}"
+                        WidthRequest="{Binding Source={x:Reference WaterImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='Image'}"
+                        HeightRequest="{Binding Source={x:Reference WaterImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='Image'}"
                         Stroke="{Binding WaterImageSquareColor}"
                         BackgroundColor="Transparent">
                     <Border.StrokeShape>
@@ -189,11 +189,11 @@
                 </Border>
 
                 <Border Grid.Column="2"
-                        StrokeThickness="{OnPlatform 5, iOS=5, Android=3}"
+                        StrokeThickness="3"
                         VerticalOptions="Center"
                         HorizontalOptions="Center"
-                        WidthRequest="{Binding Source={x:Reference SkyImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='Image'}"
-                        HeightRequest="{Binding Source={x:Reference SkyImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='Image'}"
+                        WidthRequest="{Binding Source={x:Reference SkyImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='Image'}"
+                        HeightRequest="{Binding Source={x:Reference SkyImage}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='Image'}"
                         Stroke="{Binding SkyImageSquareColor}"
                         BackgroundColor="Transparent">
                     <Border.StrokeShape>

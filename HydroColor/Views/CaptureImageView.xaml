@@ -74,7 +74,7 @@
             </Grid>
 
             <!-- The square that is measured -->
-            <Border StrokeThickness="{OnPlatform 8, iOS=8, Android=4}"
+            <Border StrokeThickness="4"
                     VerticalOptions="Center"
                     HorizontalOptions="Center"
                     WidthRequest="{Binding Source={x:Reference cameraPreview}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType=controls:CameraPreview}"
@@ -83,7 +83,7 @@
                     InputTransparent="True"
                     Stroke="{Binding CaptureButtonColor}">
                 <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="20"/>
+                    <RoundRectangle CornerRadius="10"/>
                 </Border.StrokeShape>
             </Border>
 

@@ -112,11 +112,11 @@
             </Border>
 
             <Border Grid.Row="1" Grid.Column="0" 
-                StrokeThickness="{OnPlatform 5, iOS=5, Android=3}" 
+                StrokeThickness="3" 
                 VerticalOptions="Center" 
                 HorizontalOptions="Center"
-                WidthRequest="{Binding Source={x:Reference GrayCardImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='ImageButton'}"
-                HeightRequest="{Binding Source={x:Reference GrayCardImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='ImageButton'}"
+                WidthRequest="{Binding Source={x:Reference GrayCardImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='ImageButton'}"
+                HeightRequest="{Binding Source={x:Reference GrayCardImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='ImageButton'}"
                 BackgroundColor="Transparent"
                 Stroke="{Binding GrayCardImageSquareColor}"
                 IsVisible="{Binding HaveGrayCardData}">
@@ -161,11 +161,11 @@
             </Border>
 
             <Border Grid.Row="1" Grid.Column="1" 
-                StrokeThickness="{OnPlatform 5, iOS=5, Android=3}" 
+                StrokeThickness="3" 
                 VerticalOptions="Center" 
                 HorizontalOptions="Center"
-                WidthRequest="{Binding Source={x:Reference WaterImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='ImageButton'}"
-                HeightRequest="{Binding Source={x:Reference WaterImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='ImageButton'}"
+                WidthRequest="{Binding Source={x:Reference WaterImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='ImageButton'}"
+                HeightRequest="{Binding Source={x:Reference WaterImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='ImageButton'}"
                 BackgroundColor="Transparent"
                 Stroke="{Binding WaterImageSquareColor}"
                 IsVisible="{Binding HaveWaterData}">
@@ -210,11 +210,11 @@
             </Border>
 
             <Border Grid.Row="1" Grid.Column="2" 
-                StrokeThickness="{OnPlatform 5, iOS=5, Android=3}" 
+                StrokeThickness="3" 
                 VerticalOptions="Center" 
                 HorizontalOptions="Center"
-                WidthRequest="{Binding Source={x:Reference SkyImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='ImageButton'}"
-                HeightRequest="{Binding Source={x:Reference SkyImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType='ImageButton'}"
+                WidthRequest="{Binding Source={x:Reference SkyImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='ImageButton'}"
+                HeightRequest="{Binding Source={x:Reference SkyImageButton}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, ConverterParameter=3, x:DataType='ImageButton'}"
                 BackgroundColor="Transparent"
                 Stroke="{Binding SkyImageSquareColor}"
                 IsVisible="{Binding HaveSkyData}">
