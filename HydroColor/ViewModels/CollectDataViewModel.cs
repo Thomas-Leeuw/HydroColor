@@ -66,7 +66,7 @@ namespace HydroColor.ViewModels
         HydroColorImageType skyImageType = new()
         {
             HCImageTag = HydroColorImageTag.Sky,
-            TargetOffNadirAngle = 130,
+            TargetOffNadirAngle = 140,
             TargetAzimuthAngleFromSun = 135,
             DisplayName = Strings.CollectData_SkyDisplayName
         };

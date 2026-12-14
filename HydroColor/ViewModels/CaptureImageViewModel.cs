@@ -82,6 +82,24 @@ namespace HydroColor.ViewModels
         // used to correct a 180 flip in the compass above certain device tilt
         double compassHeadingCorrection = 0;
 
+        // last raw compass reading (magnetic north), NaN until the first reading
+        double compassMagneticHeading = double.NaN;
+
+        // Rough direction of the back camera from the orientation sensor, degrees clockwise from north.
+        // Only used to decide whether the iOS compass reading is flipped by 180 degrees. NaN when unknown.
+        double orientationCameraHeading = double.NaN;
+
+        // Rough direction of the top edge of the phone from the orientation sensor (same frame as orientationCameraHeading)
+        double orientationTopEdgeHeading = double.NaN;
+
+        // true while the iOS compass is following the top edge of the phone instead of the camera (tilt above 90 only)
+        bool compassFlipped;
+
+#if IOS
+        // Orientation in the magnetic-north frame, which works without location services (typed coordinates)
+        readonly HydroColor.Platforms.iOS.MagneticNorthOrientation iosOrientation = new();
+#endif
+
         // true while this page is on screen (between ViewAppearing and ViewUnloaded)
         bool _pageActive;
 
@@ -447,8 +465,11 @@ namespace HydroColor.ViewModels
                 if (!Compass.Default.IsMonitoring && sensorControl == SensorControl.START)
                 {
                     // Turn on compass
+#if ANDROID
+                    androidHeadingHistory.Clear();
+#endif
                     Compass.Default.ReadingChanged += Compass_ReadingChanged;
-                    Compass.Default.Start(SensorSpeed.UI, applyLowPassFilter: true); // low pass filter only applies to Android devices
+                    Compass.Default.Start(SensorSpeed.UI, applyLowPassFilter: false); // the filter only applies to Android, where readings are smoothed in AndroidCameraHeading
                 }
                 else if (Compass.Default.IsMonitoring && sensorControl == SensorControl.STOP)
                 {
@@ -467,14 +488,98 @@ namespace HydroColor.ViewModels
 
         private void Compass_ReadingChanged(object sender, CompassChangedEventArgs e)
         {
-            TrueNorthHeading = (e.Reading.HeadingMagneticNorth + magneticDeclination + compassHeadingCorrection) % 360;
-            CompassDisplayRotation = -e.Reading.HeadingMagneticNorth - magneticDeclination + compassHeadingCorrection;
+#if ANDROID
+            compassMagneticHeading = AndroidCameraHeading(e.Reading.HeadingMagneticNorth);
+#else
+            compassMagneticHeading = e.Reading.HeadingMagneticNorth;
+#endif
+            UpdateHeading();
+        }
+
+#if ANDROID
+        // Android: the last camera-direction readings, for smoothing (the same 10-reading average MAUI's filter uses)
+        readonly Queue<double> androidHeadingHistory = new();
+
+        // The Android compass follows the top edge of the phone: above a tilt of 90 it reads the opposite of the
+        // camera direction, and it has no usable direction while the top edge is close to vertical. MAUI's own
+        // filter averages across that reversal, which made the compass spin near 90. So each raw reading is
+        // turned to the camera direction first and smoothed afterwards.
+        double AndroidCameraHeading(double rawCompassHeading)
+        {
+            double sample = rawCompassHeading;
+
+            if (double.IsNaN(orientationCameraHeading))
+            {
+                // camera close to straight down or up: the top edge is near level, so the tilt gives the reversal
+                if (DeviceOffNadirAngle > 90)
+                {
+                    sample += 180;
+                }
+            }
+            else if (double.IsNaN(orientationTopEdgeHeading))
+            {
+                // top edge close to vertical: use the camera direction from the orientation sensor (magnetic north)
+                sample = orientationCameraHeading;
+            }
+            else if (Math.Abs(((rawCompassHeading - orientationCameraHeading + 540) % 360) - 180) > 90)
+            {
+                sample += 180; // the compass is reading the opposite of the camera direction
+            }
+
+            androidHeadingHistory.Enqueue(sample * Math.PI / 180);
+            if (androidHeadingHistory.Count > 10)
+            {
+                androidHeadingHistory.Dequeue();
+            }
+
+            double sin = 0;
+            double cos = 0;
+            foreach (double radians in androidHeadingHistory)
+            {
+                sin += Math.Sin(radians);
+                cos += Math.Cos(radians);
+            }
+            return (Math.Atan2(sin, cos) * 180 / Math.PI + 360) % 360;
+        }
+#endif
+
+        // Recomputes the heading from the last compass reading and the current flip correction.
+        // Called for every compass and every orientation reading.
+        private void UpdateHeading()
+        {
+            if (double.IsNaN(compassMagneticHeading))
+            {
+                return;
+            }
+
+            CheckForFlippedCompass((float)DeviceOffNadirAngle);
+
+            TrueNorthHeading = (compassMagneticHeading + magneticDeclination + compassHeadingCorrection) % 360;
+            // (360 - correction) is the same angle as -correction, but keeps the rotation value continuous across a flip
+            CompassDisplayRotation = -compassMagneticHeading - magneticDeclination + (360 - compassHeadingCorrection) % 360;
 
             VerifyImageAngles();
         }
 
         private void ToggleOrientation(SensorControl sensorControl)
         {
+#if IOS
+            if (iosOrientation.IsSupported)
+            {
+                if (!iosOrientation.IsMonitoring && sensorControl == SensorControl.START)
+                {
+                    iosOrientation.ReadingChanged += OrientationChanged;
+                    iosOrientation.Start();
+                }
+                else if (iosOrientation.IsMonitoring && sensorControl == SensorControl.STOP)
+                {
+                    iosOrientation.Stop();
+                    iosOrientation.ReadingChanged -= OrientationChanged;
+                }
+                return;
+            }
+#endif
+
             if (OrientationSensor.Default.IsSupported)
             {
                 if (!OrientationSensor.Default.IsMonitoring && sensorControl == SensorControl.START)
@@ -499,12 +604,26 @@ namespace HydroColor.ViewModels
 
         private void Orientation_ReadingChanged(object sender, OrientationSensorChangedEventArgs e)
         {
+            OrientationChanged(e.Reading.Orientation);
+        }
+
+        private void OrientationChanged(Quaternion orientation)
+        {
             // Update UI Label with orientation state
-            Vector3 a = ToEulerAngles(e.Reading.Orientation);
+            Vector3 a = ToEulerAngles(orientation);
             DeviceOffNadirAngle = a.X;
             UpdateInclinometerDisplay(a.X, ImageType.TargetOffNadirAngle);
 
-            CheckForFlippedCompass(a.X);
+            // Direction of the back camera (device -Z) in the earth frame (X east, Y north, Z up)
+            Vector3 camera = Vector3.Transform(-Vector3.UnitZ, orientation);
+            bool cameraNearVertical = Math.Sqrt(camera.X * camera.X + camera.Y * camera.Y) < 0.25;
+            orientationCameraHeading = cameraNearVertical ? double.NaN : Math.Atan2(camera.X, camera.Y) * 180 / Math.PI;
+
+            Vector3 topEdge = Vector3.Transform(Vector3.UnitY, orientation);
+            bool topEdgeNearVertical = Math.Sqrt(topEdge.X * topEdge.X + topEdge.Y * topEdge.Y) < 0.25;
+            orientationTopEdgeHeading = topEdgeNearVertical ? double.NaN : Math.Atan2(topEdge.X, topEdge.Y) * 180 / Math.PI;
+
+            UpdateHeading();
             VerifyImageAngles();
         }
 
@@ -516,24 +635,50 @@ namespace HydroColor.ViewModels
 
         private void CheckForFlippedCompass(float tiltAngle)
         {
-            // Device tilt in degrees where the compass flips 180 degrees
-            int CompassInvertAngle = 0;
 #if ANDROID
-            CompassInvertAngle = 90;         
+            compassHeadingCorrection = 0; // already turned to the camera direction in AndroidCameraHeading
 #endif
 
 #if IOS
-            CompassInvertAngle = 135;
-#endif
+            // The iOS compass flips by 180 degrees near a tilt of 135, at a different angle on the way up than on
+            // the way down. So above 90 the flip is not taken from the tilt: the compass reads either the camera
+            // direction or its opposite, and the rough camera direction from the orientation sensor says which.
+            if (float.IsNaN(tiltAngle) || tiltAngle <= 90)
+            {
+                compassFlipped = false;
+            }
+            else if (!double.IsNaN(orientationCameraHeading) && !double.IsNaN(compassMagneticHeading))
+            {
+                // both are relative to magnetic north
+                double difference = Math.Abs(((compassMagneticHeading - orientationCameraHeading + 540) % 360) - 180);
+                if (difference > 120)
+                {
+                    compassFlipped = true;
+                }
+                else if (difference < 60)
+                {
+                    compassFlipped = false;
+                }
+                // between 60 and 120: keep the last decision
+            }
 
-            if (tiltAngle > CompassInvertAngle)
+            // no rough direction (camera close to straight up): keep the last decision
+
+            if (!compassFlipped)
+            {
+                compassHeadingCorrection = 0;
+            }
+            else if (double.IsNaN(orientationCameraHeading) || double.IsNaN(orientationTopEdgeHeading))
             {
                 compassHeadingCorrection = 180;
             }
             else
             {
-                compassHeadingCorrection = 0;
+                // The compass is following the top edge: turn it to the camera direction.
+                // Exactly 180 when the phone is level side to side, a few degrees either side when it leans.
+                compassHeadingCorrection = (orientationCameraHeading - orientationTopEdgeHeading + 360) % 360;
             }
+#endif
         }
 
         bool VerifyImageAngles()
