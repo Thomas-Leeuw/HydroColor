@@ -148,8 +148,66 @@ namespace HydroColor.Platforms.iOS
 
             // An earlier capture leaves the exposure frozen; each time the camera opens it starts automatic again
             RestoreAutoExposure();
+            RestoreAutoFocus();
 
             return true;
+        }
+
+        // An earlier capture leaves the focus fixed; each time the camera opens the preview autofocuses again
+        void RestoreAutoFocus()
+        {
+            if (mCameraDevice == null || !mCameraDevice.LockForConfiguration(out NSError error))
+            {
+                return;
+            }
+
+            try
+            {
+                if (mCameraDevice.IsFocusModeSupported(AVCaptureFocusMode.ContinuousAutoFocus))
+                {
+                    mCameraDevice.FocusMode = AVCaptureFocusMode.ContinuousAutoFocus;
+                }
+            }
+            finally
+            {
+                mCameraDevice.UnlockForConfiguration();
+            }
+        }
+
+        // Moves the lens to the far end of its range, so the light reaching the sensor does not depend on where
+        // the autofocus settled (focusing on a near gray card loses several percent), then runs the next step
+        // once the camera reports the lens is there. Without a movable lens the next step runs straight away.
+        void MoveLensToInfinity(Action then)
+        {
+            if (mCameraDevice.LockingFocusWithCustomLensPositionSupported &&
+                mCameraDevice.LockForConfiguration(out NSError error))
+            {
+                try
+                {
+                    mCameraDevice.SetFocusModeLocked(1.0f, (syncTime) =>
+                    {
+                        try
+                        {
+                            then();
+                        }
+                        catch (Exception ex)
+                        {
+                            ReportCaptureFailed(ex.Message);
+                        }
+                    });
+                    return;
+                }
+                catch
+                {
+                    // the focus could not be fixed: capture with the focus as it is
+                }
+                finally
+                {
+                    mCameraDevice.UnlockForConfiguration();
+                }
+            }
+
+            then();
         }
 
         AVCapturePhotoSettings CreateCapturePhotoSettings()
@@ -234,29 +292,33 @@ namespace HydroColor.Platforms.iOS
         // The image is taken once the camera reports that the settings are in effect.
         public void TakeRAWImage(double iso, double exposureSeconds)
         {
-            if (!mCameraDevice.LockForConfiguration(out NSError error))
+            // Lens first, then the exposure settings, then the photo
+            MoveLensToInfinity(() =>
             {
-                throw new InvalidOperationException(error?.LocalizedDescription ?? "The camera settings could not be changed.");
-            }
-
-            try
-            {
-                mCameraDevice.LockExposure(CMTime.FromSeconds(exposureSeconds, 1000000000), (float)iso, (syncTime) =>
+                if (!mCameraDevice.LockForConfiguration(out NSError error))
                 {
-                    try
+                    throw new InvalidOperationException(error?.LocalizedDescription ?? "The camera settings could not be changed.");
+                }
+
+                try
+                {
+                    mCameraDevice.LockExposure(CMTime.FromSeconds(exposureSeconds, 1000000000), (float)iso, (syncTime) =>
                     {
-                        CapturePhoto(CreateCapturePhotoSettings());
-                    }
-                    catch (Exception ex)
-                    {
-                        ReportCaptureFailed(ex.Message);
-                    }
-                });
-            }
-            finally
-            {
-                mCameraDevice.UnlockForConfiguration();
-            }
+                        try
+                        {
+                            CapturePhoto(CreateCapturePhotoSettings());
+                        }
+                        catch (Exception ex)
+                        {
+                            ReportCaptureFailed(ex.Message);
+                        }
+                    });
+                }
+                finally
+                {
+                    mCameraDevice.UnlockForConfiguration();
+                }
+            });
         }
 
         // Returns the camera to automatic exposure after captures with manual settings
@@ -282,13 +344,19 @@ namespace HydroColor.Platforms.iOS
 
         public void TakeRAWImage()
         {
+            // Create the setting used for image capture, they can only be used once
+            AVCapturePhotoSettings capturePhotoSettings = CreateCapturePhotoSettings();
+
+            // Lens first, then the exposure is frozen, then the photo
+            MoveLensToInfinity(() => FreezeExposureAndCapture(capturePhotoSettings));
+        }
+
+        void FreezeExposureAndCapture(AVCapturePhotoSettings capturePhotoSettings)
+        {
             // The exact ISO and exposure time are only available from the live camera, not from the photo
             // (the photo's values are rounded). So the exposure is frozen at its current values first, and the
             // photo is taken once the camera reports that the frozen values are in effect. The values read
             // just before the capture then belong to the captured frame even if the light was changing.
-
-            // Create the setting used for image capture, they can only be used once
-            AVCapturePhotoSettings capturePhotoSettings = CreateCapturePhotoSettings();
 
             if (mCameraDevice.IsExposureModeSupported(AVCaptureExposureMode.Custom) &&
                 mCameraDevice.LockForConfiguration(out NSError error))

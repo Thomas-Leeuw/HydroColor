@@ -314,6 +314,10 @@ namespace HydroColor.ViewModels
         [RelayCommand]
         async Task CaptureButton()
         {
+            if (WaitingForImageResults)
+            {
+                return; // a capture is already under way
+            }
 
             WaitingForImageResults = true;
             CapturedImageData = new();

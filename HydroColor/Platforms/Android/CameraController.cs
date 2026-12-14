@@ -287,6 +287,7 @@ namespace HydroColor.Platforms.Android
             captureBuilder.AddTarget(mJpegImageReader.Surface);
             captureBuilder.AddTarget(mRawImageReader.Surface);
             captureBuilder.Set(CaptureRequest.JpegOrientation, (int)mCharacteristics.Get(CameraCharacteristics.SensorOrientation));
+            SetInfinityFocus(captureBuilder);
             mCaptureRequest = captureBuilder.Build();
 
             mCaptureListener = new CameraCaptureListener
@@ -364,7 +365,7 @@ namespace HydroColor.Platforms.Android
 
         public void TakeRAWImage()
         {
-            StartCapture(mCaptureRequest);
+            StartCapture(mCaptureRequest, true);
         }
 
         // Takes a raw image with the ISO and exposure time given, instead of automatic exposure (sensitivity test)
@@ -377,22 +378,180 @@ namespace HydroColor.Platforms.Android
             builder.Set(CaptureRequest.ControlAeMode, (int)ControlAEMode.Off);
             builder.Set(CaptureRequest.SensorSensitivity, (int)System.Math.Round(iso));
             builder.Set(CaptureRequest.SensorExposureTime, (long)(exposureSeconds * 1e9));
+            SetInfinityFocus(builder);
 
-            StartCapture(builder.Build());
+            StartCapture(builder.Build(), false);
         }
 
-        void StartCapture(CaptureRequest request)
+        // Fixes the focus at infinity, so the light reaching the sensor does not depend on where the
+        // autofocus settled (focusing on a near gray card loses several percent). Phones with a fixed
+        // lens, or without manual focus, are left as they are. Returns true if the focus was fixed.
+        bool SetInfinityFocus(CaptureRequest.Builder builder)
         {
-            if (!KeepRunningAfterCapture)
+            try
             {
-                mCaptureSession.StopRepeating();
+                float nearestFocus = (float)mCharacteristics.Get(CameraCharacteristics.LensInfoMinimumFocusDistance);
+                int[] focusModes = mCharacteristics.Get(CameraCharacteristics.ControlAfAvailableModes).ToArray<int>();
+                if (nearestFocus <= 0 || !focusModes.Contains((int)ControlAFMode.Off))
+                {
+                    return false;
+                }
+                builder.Set(CaptureRequest.ControlAfMode, (int)ControlAFMode.Off);
+                builder.Set(CaptureRequest.LensFocusDistance, 0f);   // 0 = infinity
+                return true;
             }
+            catch
+            {
+                return false;
+            }
+        }
 
+        // The longest the capture waits for the lens and the exposure before taking the image anyway
+        const int LensWaitLimitMs = 1500;
+
+        // Identifies the capture being waited for, so a time limit left over from an earlier capture does nothing
+        int mLensWaitId;
+        volatile bool mWaitingForLens;
+
+        // The preview autofocuses, so the user sees a sharp picture. For the capture the lens is first moved to
+        // infinity by switching the preview to fixed focus; the image is taken once the camera reports that the
+        // lens has stopped there (and, for automatic exposure, that the exposure has settled), or at the time limit.
+        void StartCapture(CaptureRequest request, bool waitForExposure)
+        {
             mImageDataModel = new HydroColorRawImageData();
             mTotalCaptureResult = null;
             mCaptureInProgress = true;
-            // After capture is completed callbacks in both CaptureCallback and OnImageAvailableListener are called
-            mCaptureSession.Capture(request, mCaptureListener, mBackgroundHandler);
+
+            int waitId = ++mLensWaitId;
+            mWaitingForLens = false;
+
+            CaptureRequest lensRequest = null;
+            try
+            {
+                CaptureRequest.Builder lensBuilder = mCameraDevice.CreateCaptureRequest(CameraTemplate.Preview);
+                lensBuilder.AddTarget(mOutputSurface);
+                if (SetInfinityFocus(lensBuilder))
+                {
+                    lensRequest = lensBuilder.Build();
+                }
+            }
+            catch
+            {
+            }
+
+            // Fixed lens, or no manual focus: capture straight away, as before
+            if (lensRequest == null)
+            {
+                SubmitCapture(request);
+                return;
+            }
+
+            int resultsSeen = 0;
+            System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
+
+            // Runs on the camera's background thread, from a preview result or from the time limit, whichever is first
+            System.Action captureNow = () =>
+            {
+                if (!mWaitingForLens || waitId != mLensWaitId)
+                {
+                    return;
+                }
+                mWaitingForLens = false;
+                try { global::Android.Util.Log.Info("HydroColor", $"Lens wait before capture: {waited.ElapsedMilliseconds} ms, {resultsSeen} frames"); } catch { }
+                try
+                {
+                    SubmitCapture(request);
+                }
+                catch (System.Exception ex)
+                {
+                    ReportCaptureFailed(ex.Message);
+                }
+            };
+
+            CameraCaptureListener lensListener = new CameraCaptureListener
+            {
+                OnCaptureStartedAction = (session, lensReq, timestamp, frameNumber) => { },
+                OnCaptureCompletedAction = (session, lensReq, result) =>
+                {
+                    resultsSeen++;
+                    if (LensAtInfinity(result, resultsSeen) && (!waitForExposure || ExposureSettled(result)))
+                    {
+                        captureNow();
+                    }
+                },
+                OnCaptureFailedAction = (session, lensReq, failure) => { },
+                OnCaptureSequenceCompletedAction = (session, sequenceID, frameNumber) => { }
+            };
+
+            mWaitingForLens = true;
+            try
+            {
+                mCaptureSession.SetRepeatingRequest(lensRequest, lensListener, mBackgroundHandler);
+                mBackgroundHandler.PostDelayed(captureNow, LensWaitLimitMs);
+            }
+            catch
+            {
+                // The lens could not be moved through the preview. The capture request itself still asks for infinity.
+                mWaitingForLens = false;
+                SubmitCapture(request);
+            }
+        }
+
+        void SubmitCapture(CaptureRequest request)
+        {
+            lock (mCameraStateLock)
+            {
+                if (mCaptureSession == null)
+                {
+                    throw new System.InvalidOperationException("The camera was closed before the image was taken.");
+                }
+                if (!KeepRunningAfterCapture)
+                {
+                    mCaptureSession.StopRepeating();
+                }
+                // After capture is completed callbacks in both CaptureCallback and OnImageAvailableListener are called
+                mCaptureSession.Capture(request, mCaptureListener, mBackgroundHandler);
+            }
+        }
+
+        // True when the camera reports the lens stopped at infinity. A phone that does not report the lens
+        // is given 15 preview frames (about half a second).
+        static bool LensAtInfinity(CaptureResult result, int resultsSeen)
+        {
+            try
+            {
+                var state = result.Get(CaptureResult.LensState);
+                var distance = result.Get(CaptureResult.LensFocusDistance);
+                if (state == null || distance == null)
+                {
+                    return resultsSeen >= 15;
+                }
+                return (int)state == 0 /* stationary */ && (float)distance <= 0.05f /* 20 m or beyond */;
+            }
+            catch
+            {
+                return resultsSeen >= 15;
+            }
+        }
+
+        // True when automatic exposure reports it has settled (converged, locked, or converged but wanting a flash),
+        // or does not report its state
+        static bool ExposureSettled(CaptureResult result)
+        {
+            try
+            {
+                var state = result.Get(CaptureResult.ControlAeState);
+                if (state == null)
+                {
+                    return true;
+                }
+                int value = (int)state;
+                return value == 2 || value == 3 || value == 4;
+            }
+            catch
+            {
+                return true;
+            }
         }
 
         // On Android the manual settings apply to one capture only, so there is nothing to restore
@@ -711,7 +870,9 @@ namespace HydroColor.Platforms.Android
             d.Add("Lens filter density", () => r.Get(CaptureResult.LensFilterDensity));
             d.Add("Focal length (mm)", () => r.Get(CaptureResult.LensFocalLength));
             d.Add("Focus distance (1/m)", () => r.Get(CaptureResult.LensFocusDistance));
-            d.Add("Focus distance calibration", () => Describe(c.Get(CameraCharacteristics.LensInfoFocusDistanceCalibration), "uncalibrated", "approximate", "calibrated"));
+            d.Add("Autofocus mode", () => Describe(r.Get(CaptureResult.ControlAfMode), "off", "auto", "macro", "continuous video", "continuous picture", "extended depth of field"));
+            d.Add("Lens state", () => Describe(r.Get(CaptureResult.LensState), "stationary", "moving"));
+            d.Add("Focus distance calibration",() => Describe(c.Get(CameraCharacteristics.LensInfoFocusDistanceCalibration), "uncalibrated", "approximate", "calibrated"));
             d.Add("Zoom ratio", () => OperatingSystem.IsAndroidVersionAtLeast(30) ? r.Get(CaptureResult.ControlZoomRatio) : null);
             d.Add("Lens shading applied to raw", () => c.Get(CameraCharacteristics.SensorInfoLensShadingApplied));
             d.Add("Hot pixel mode", () => Describe(r.Get(CaptureResult.HotPixelMode), "off", "fast", "high quality"));
