@@ -171,7 +171,7 @@
                              BackgroundColor="#99000000" Padding="8"
                              Spacing="10"
                              IsVisible="{Binding WaitingForImageResults}">
-            <Label Text="{x:Static strings:Strings.CaptureImage_ImageProcessingInProgress}"
+            <Label Text="{Binding CaptureStatusText}"
                    FontAttributes="Italic"
                    FontSize="16"
                    LineBreakMode="NoWrap"

@@ -232,6 +232,15 @@ namespace HydroColor.Resources.Strings {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Hold Steady....
+        /// </summary>
+        internal static string CaptureImage_HoldSteady {
+            get {
+                return ResourceManager.GetString("CaptureImage_HoldSteady", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Processing Image....
         /// </summary>
         internal static string CaptureImage_ImageProcessingInProgress {

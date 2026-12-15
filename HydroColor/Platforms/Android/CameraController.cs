@@ -174,6 +174,9 @@ namespace HydroColor.Platforms.Android
         void StartCaptureSessionPreview()
         {
 
+            // A new preview autofocuses again
+            mLensParked = false;
+
             // The view may have been resized since the size was set, which resets the surface to the view's size
             ApplyPreviewBufferSize();
 
@@ -205,6 +208,7 @@ namespace HydroColor.Platforms.Android
             // The preview request is built now, from the same surface object that is given to the session below
             CaptureRequest.Builder previewBuilder = sessionCamera.CreateCaptureRequest(CameraTemplate.Preview);
             previewBuilder.AddTarget(previewSurface);
+            SetCenterMetering(previewBuilder);
             CaptureRequest previewRequest = previewBuilder.Build();
 
             CameraPreviewStateListener cameraPreviewStateListener = new CameraPreviewStateListener
@@ -288,6 +292,7 @@ namespace HydroColor.Platforms.Android
             captureBuilder.AddTarget(mRawImageReader.Surface);
             captureBuilder.Set(CaptureRequest.JpegOrientation, (int)mCharacteristics.Get(CameraCharacteristics.SensorOrientation));
             SetInfinityFocus(captureBuilder);
+            SetCenterMetering(captureBuilder);
             mCaptureRequest = captureBuilder.Build();
 
             mCaptureListener = new CameraCaptureListener
@@ -371,16 +376,52 @@ namespace HydroColor.Platforms.Android
         // Takes a raw image with the ISO and exposure time given, instead of automatic exposure (sensitivity test)
         public void TakeRAWImage(double iso, double exposureSeconds)
         {
+            StartCapture(BuildManualRequest((int)System.Math.Round(iso), (long)(exposureSeconds * 1e9)), false);
+        }
+
+        // A capture with the ISO and exposure time given, instead of automatic exposure
+        CaptureRequest BuildManualRequest(int iso, long exposureNanoseconds)
+        {
             CaptureRequest.Builder builder = mCameraDevice.CreateCaptureRequest(CameraTemplate.StillCapture);
             builder.AddTarget(mJpegImageReader.Surface);
             builder.AddTarget(mRawImageReader.Surface);
             builder.Set(CaptureRequest.JpegOrientation, (int)mCharacteristics.Get(CameraCharacteristics.SensorOrientation));
             builder.Set(CaptureRequest.ControlAeMode, (int)ControlAEMode.Off);
-            builder.Set(CaptureRequest.SensorSensitivity, (int)System.Math.Round(iso));
-            builder.Set(CaptureRequest.SensorExposureTime, (long)(exposureSeconds * 1e9));
+            builder.Set(CaptureRequest.SensorSensitivity, iso);
+            builder.Set(CaptureRequest.SensorExposureTime, exposureNanoseconds);
             SetInfinityFocus(builder);
+            return builder.Build();
+        }
 
-            StartCapture(builder.Build(), false);
+        // Sets the automatic exposure for the measured square at the centre of the raw image instead of the
+        // whole picture. Phones without exposure metering regions are left as they are.
+        void SetCenterMetering(CaptureRequest.Builder builder)
+        {
+            try
+            {
+                if ((int)mCharacteristics.Get(CameraCharacteristics.ControlMaxRegionsAe) < 1)
+                {
+                    return;
+                }
+
+                // The region is given in pixels from the top-left of the sensor's active area. The measured
+                // square is centred on the raw image (the whole pixel array), which the active area sits inside.
+                global::Android.Graphics.Rect active = (global::Android.Graphics.Rect)mCharacteristics.Get(CameraCharacteristics.SensorInfoActiveArraySize);
+                Size pixels = (Size)mCharacteristics.Get(CameraCharacteristics.SensorInfoPixelArraySize);
+                int side = (int)(System.Math.Min(pixels.Width, pixels.Height) * BayerPatternDemosaic.MeasuredSquareFraction);
+                side = System.Math.Min(side, System.Math.Min(active.Width(), active.Height()));
+                int left = pixels.Width / 2 - side / 2 - active.Left;
+                int top = pixels.Height / 2 - side / 2 - active.Top;
+                left = System.Math.Max(0, System.Math.Min(left, active.Width() - side));
+                top = System.Math.Max(0, System.Math.Min(top, active.Height() - side));
+
+                MeteringRectangle square = new MeteringRectangle(left, top, side, side, MeteringRectangle.MeteringWeightMax);
+                builder.Set(CaptureRequest.ControlAeRegions, new MeteringRectangle[] { square });
+            }
+            catch (System.Exception ex)
+            {
+                try { global::Android.Util.Log.Error("HydroColor", "The exposure metering region could not be set: " + ex.Message); } catch { }
+            }
         }
 
         // Fixes the focus at infinity, so the light reaching the sensor does not depend on where the
@@ -413,10 +454,21 @@ namespace HydroColor.Platforms.Android
         int mLensWaitId;
         volatile bool mWaitingForLens;
 
+        // What the preview reported in its last frame before the capture (shown in diagnostics). A manual
+        // exposure taken straight after an automatic one keeps the automatic one's values.
+        string mPreviewMeteringRegion;
+        string mPreviewExposureState;
+        int mPreviewIso;
+        long mPreviewExposureNanoseconds;
+
+        // true while the preview is running with the lens fixed at infinity (after a capture's wait, when the
+        // preview was kept running), so a following manual capture does not wait for the lens again
+        bool mLensParked;
+
         // The preview autofocuses, so the user sees a sharp picture. For the capture the lens is first moved to
         // infinity by switching the preview to fixed focus; the image is taken once the camera reports that the
         // lens has stopped there (and, for automatic exposure, that the exposure has settled), or at the time limit.
-        void StartCapture(CaptureRequest request, bool waitForExposure)
+        void StartCapture(CaptureRequest request, bool automaticExposure)
         {
             mImageDataModel = new HydroColorRawImageData();
             mTotalCaptureResult = null;
@@ -425,28 +477,36 @@ namespace HydroColor.Platforms.Android
             int waitId = ++mLensWaitId;
             mWaitingForLens = false;
 
-            CaptureRequest lensRequest = null;
+            // The preview request used while waiting: the same metering as the preview, with the lens at infinity
+            bool lensMoves = false;
+            CaptureRequest waitRequest = null;
             try
             {
-                CaptureRequest.Builder lensBuilder = mCameraDevice.CreateCaptureRequest(CameraTemplate.Preview);
-                lensBuilder.AddTarget(mOutputSurface);
-                if (SetInfinityFocus(lensBuilder))
-                {
-                    lensRequest = lensBuilder.Build();
-                }
+                CaptureRequest.Builder waitBuilder = mCameraDevice.CreateCaptureRequest(CameraTemplate.Preview);
+                waitBuilder.AddTarget(mOutputSurface);
+                SetCenterMetering(waitBuilder);
+                lensMoves = SetInfinityFocus(waitBuilder);
+                waitRequest = waitBuilder.Build();
             }
             catch
             {
             }
 
-            // Fixed lens, or no manual focus: capture straight away, as before
-            if (lensRequest == null)
+            // Nothing to wait for: a manual exposure when the lens cannot be moved, or is already at infinity
+            // from the capture before
+            if (waitRequest == null || (!automaticExposure && (!lensMoves || mLensParked)))
             {
                 SubmitCapture(request);
                 return;
             }
 
+            mPreviewMeteringRegion = null;
+            mPreviewExposureState = null;
+            mPreviewIso = 0;
+            mPreviewExposureNanoseconds = 0;
+
             int resultsSeen = 0;
+            TotalCaptureResult lastPreview = null;
             System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
 
             // Runs on the camera's background thread, from a preview result or from the time limit, whichever is first
@@ -457,7 +517,20 @@ namespace HydroColor.Platforms.Android
                     return;
                 }
                 mWaitingForLens = false;
-                try { global::Android.Util.Log.Info("HydroColor", $"Lens wait before capture: {waited.ElapsedMilliseconds} ms, {resultsSeen} frames"); } catch { }
+
+                // The preview's last values. Each is read on its own; one the phone does not report is left empty.
+                if (lastPreview != null)
+                {
+                    try { mPreviewIso = (int)lastPreview.Get(CaptureResult.SensorSensitivity); } catch { }
+                    try { mPreviewExposureNanoseconds = (long)lastPreview.Get(CaptureResult.SensorExposureTime); } catch { }
+                    try { mPreviewExposureState = Describe(lastPreview.Get(CaptureResult.ControlAeState), "inactive", "searching", "converged", "locked", "flash required", "precapture"); } catch { }
+                    try { mPreviewMeteringRegion = string.Join(" ", lastPreview.Get(CaptureResult.ControlAeRegions).ToArray<MeteringRectangle>().Select(m => m.ToString())); } catch { }
+                }
+
+                // If the preview keeps running after this capture, the lens stays at infinity for the next one
+                mLensParked = lensMoves && KeepRunningAfterCapture;
+
+                try { global::Android.Util.Log.Info("HydroColor", $"Lens wait before capture: {waited.ElapsedMilliseconds} ms, {resultsSeen} frames, preview ISO {mPreviewIso}, {mPreviewExposureNanoseconds} ns, exposure state {mPreviewExposureState}"); } catch { }
                 try
                 {
                     SubmitCapture(request);
@@ -474,7 +547,8 @@ namespace HydroColor.Platforms.Android
                 OnCaptureCompletedAction = (session, lensReq, result) =>
                 {
                     resultsSeen++;
-                    if (LensAtInfinity(result, resultsSeen) && (!waitForExposure || ExposureSettled(result)))
+                    lastPreview = result;
+                    if ((!lensMoves || LensAtInfinity(result, resultsSeen)) && (!automaticExposure || ExposureSettled(result)))
                     {
                         captureNow();
                     }
@@ -486,7 +560,7 @@ namespace HydroColor.Platforms.Android
             mWaitingForLens = true;
             try
             {
-                mCaptureSession.SetRepeatingRequest(lensRequest, lensListener, mBackgroundHandler);
+                mCaptureSession.SetRepeatingRequest(waitRequest, lensListener, mBackgroundHandler);
                 mBackgroundHandler.PostDelayed(captureNow, LensWaitLimitMs);
             }
             catch
@@ -508,6 +582,7 @@ namespace HydroColor.Platforms.Android
                 if (!KeepRunningAfterCapture)
                 {
                     mCaptureSession.StopRepeating();
+                    mLensParked = false;
                 }
                 // After capture is completed callbacks in both CaptureCallback and OnImageAvailableListener are called
                 mCaptureSession.Capture(request, mCaptureListener, mBackgroundHandler);
@@ -795,6 +870,10 @@ namespace HydroColor.Platforms.Android
             mImageDataModel.BlackLevel = BlackLevel;
             mImageDataModel.ExposureTime = (float)mTotalCaptureResult.Get(CaptureResult.SensorExposureTime) / 1000000000;
             mImageDataModel.SensorSensitivity = (int)mTotalCaptureResult.Get(CaptureResult.SensorSensitivity);
+            mImageDataModel.CameraISO = mImageDataModel.SensorSensitivity;
+
+            // The raw value of a saturated pixel, for the too-bright check; left empty if the phone does not report it
+            try { mImageDataModel.WhiteLevel = (int)imageCharacteristics.Get(CameraCharacteristics.SensorInfoWhiteLevel); } catch { }
 
             // Diagnostics are gathered only in diagnostics mode, after the measurement values are complete,
             // and can never fail the capture.
@@ -865,6 +944,11 @@ namespace HydroColor.Platforms.Android
             d.Add("Exposure time range (ns)", () => c.Get(CameraCharacteristics.SensorInfoExposureTimeRange));
             d.Add("Auto-exposure state", () => Describe(r.Get(CaptureResult.ControlAeState), "inactive", "searching", "converged", "locked", "flash required", "precapture"));
             d.Add("Exposure compensation", () => r.Get(CaptureResult.ControlAeExposureCompensation));
+            d.Add("Exposure metering regions allowed", () => c.Get(CameraCharacteristics.ControlMaxRegionsAe));
+            d.Add("Preview metering region", () => mPreviewMeteringRegion);
+            d.Add("Preview auto-exposure state", () => mPreviewExposureState);
+            d.Add("Preview ISO", () => mPreviewIso > 0 ? mPreviewIso.ToString() : null);
+            d.Add("Preview exposure time (ns)", () => mPreviewExposureNanoseconds > 0 ? mPreviewExposureNanoseconds.ToString() : null);
             d.Add("Aperture (f-number)", () => r.Get(CaptureResult.LensAperture));
             d.Add("Available apertures", () => c.Get(CameraCharacteristics.LensInfoAvailableApertures)?.ToArray<float>());
             d.Add("Lens filter density", () => r.Get(CaptureResult.LensFilterDensity));

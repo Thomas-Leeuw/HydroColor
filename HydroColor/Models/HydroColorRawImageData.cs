@@ -27,8 +27,15 @@ namespace HydroColor.Models
         public int RowStride { get; set; }
         public double ExposureTime { get; set; }
         public double SensorSensitivity { get; set; }
+
+        // The camera's own ISO setting for this image, which a manual exposure needs to repeat it.
+        // (On iOS the sensitivity used in the calculation is a different number.)
+        public double CameraISO { get; set; }
         public BayerFilterType BayerFilterPattern { get; set; }
         public ColorChannelData<double> BlackLevel { get; set; } = new();
+
+        // The raw value of a fully saturated pixel; null if the phone does not report it
+        public double? WhiteLevel { get; set; }
         public byte[] JpegImage { get; set; }
 
         // Camera diagnostics for this image; null unless diagnostics mode is on

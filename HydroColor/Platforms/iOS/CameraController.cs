@@ -143,10 +143,17 @@ namespace HydroColor.Platforms.iOS
                 VideoGravity = AVLayerVideoGravity.ResizeAspect,
             };
   
+            // The previous capture leaves the exposure frozen. If the camera starts in that state with a long frozen
+            // exposure (a boosted image in dim light), it did not return to automatic when asked after starting: the
+            // preview jumped back to the frozen exposure and stayed there (seen on the iPhone, 2026-12-14). Opening the
+            // camera a second time worked, when it was already set to automatic before starting. So automatic exposure
+            // and focus are set before the camera starts, and again after, when the metering area can be applied.
+            RestoreAutoExposure();
+            RestoreAutoFocus();
+
             mCALayer.AddSublayer(mPreviewLayer);
             mCaptureSession.StartRunning();
 
-            // An earlier capture leaves the exposure frozen; each time the camera opens it starts automatic again
             RestoreAutoExposure();
             RestoreAutoFocus();
 
@@ -331,6 +338,8 @@ namespace HydroColor.Platforms.iOS
 
             try
             {
+                // The metering area takes effect when the exposure mode is set
+                SetCenterMetering();
                 if (mCameraDevice.IsExposureModeSupported(AVCaptureExposureMode.ContinuousAutoExposure))
                 {
                     mCameraDevice.ExposureMode = AVCaptureExposureMode.ContinuousAutoExposure;
@@ -339,6 +348,48 @@ namespace HydroColor.Platforms.iOS
             finally
             {
                 mCameraDevice.UnlockForConfiguration();
+            }
+        }
+
+        // Meters the automatic exposure on the measured square at the centre of the picture where iOS allows a
+        // region (iOS 26 and later, on cameras that support it); otherwise at the centre point, whose area iOS chooses.
+        // Call with the camera locked for configuration, before the exposure mode is set.
+        void SetCenterMetering()
+        {
+            try
+            {
+                if (OperatingSystem.IsIOSVersionAtLeast(26) && mCameraDevice.ExposureRectOfInterestSupported &&
+                    mCameraDevice.ActiveFormat.FormatDescription is CMVideoFormatDescription video)
+                {
+                    // The region is given as fractions of the picture's width and height (the picture is not
+                    // square), and may not be smaller than the camera allows
+                    CMVideoDimensions picture = video.Dimensions;
+                    if (picture.Width > 0 && picture.Height > 0)
+                    {
+                        double side = Math.Min(picture.Width, picture.Height) * BayerPatternDemosaic.MeasuredSquareFraction;
+                        CGSize smallest = mCameraDevice.MinExposureRectOfInterestSize;
+                        double width = Math.Min(1, Math.Max(side / picture.Width, (double)smallest.Width));
+                        double height = Math.Min(1, Math.Max(side / picture.Height, (double)smallest.Height));
+
+                        mCameraDevice.ExposureRectOfInterest = new CGRect(0.5 - width / 2, 0.5 - height / 2, width, height);
+                        return;
+                    }
+                }
+            }
+            catch
+            {
+                // the region was refused: use the centre point
+            }
+
+            try
+            {
+                if (mCameraDevice.ExposurePointOfInterestSupported)
+                {
+                    mCameraDevice.ExposurePointOfInterest = new CGPoint(0.5, 0.5);
+                }
+            }
+            catch
+            {
             }
         }
 
@@ -510,9 +561,13 @@ namespace HydroColor.Platforms.iOS
                 // with the EXIF value kept as a fallback.
                 mImageData.ExposureTime = ImageExposureDuration > 0 ? ImageExposureDuration : (float)photo.Properties.Exif.ExposureTime;
                 mImageData.SensorSensitivity = sensorSensitivity;
+                mImageData.CameraISO = ISOSpeed;
                 mImageData.BayerFilterPattern = bayerFilter;
                 mImageData.RowStride = (int)bytesPerRow;
                 mImageData.BlackLevel = BlackLevel;
+
+                // The raw value of a saturated pixel, for the too-bright check; left empty if it is not reported
+                try { mImageData.WhiteLevel = ((NSNumber)DNGMetadata[ImageIO.CGImageProperties.DNGWhiteLevel]).DoubleValue; } catch { }
 
                 // Diagnostics are gathered only in diagnostics mode, after the measurement values are complete,
                 // and can never fail the capture. None of these values is used in a calculation.
@@ -547,6 +602,9 @@ namespace HydroColor.Platforms.iOS
                         d.Add("Aperture, EXIF (f-number)", () => photo.Properties.Exif.Dictionary[ImageIO.CGImageProperties.ExifFNumber]?.ToString());
                         d.Add("Focal length (mm)", () => photo.Properties.Exif.Dictionary[ImageIO.CGImageProperties.ExifFocalLength]?.ToString());
                         d.Add("Lens position (0 to 1)", () => mCameraDevice.LensPosition);
+                        d.Add("Exposure metering rectangle", () => OperatingSystem.IsIOSVersionAtLeast(26) && mCameraDevice.ExposureRectOfInterestSupported ? mCameraDevice.ExposureRectOfInterest.ToString() : "not supported");
+                        d.Add("Smallest metering rectangle", () => OperatingSystem.IsIOSVersionAtLeast(26) ? mCameraDevice.MinExposureRectOfInterestSize.ToString() : null);
+                        d.Add("Default rectangle for the centre point", () => OperatingSystem.IsIOSVersionAtLeast(26) ? mCameraDevice.GetDefaultRectForExposurePointOfInterest(new CGPoint(0.5, 0.5)).ToString() : null);
                         d.Add("Zoom factor", () => mCameraDevice.VideoZoomFactor);
                         d.Add("Noise profile", () => DNGMetadata[ImageIO.CGImageProperties.DNGNoiseProfile]?.ToString());
                         d.Add("Baseline noise", () => DNGMetadata[ImageIO.CGImageProperties.DNGBaselineNoise]?.ToString());

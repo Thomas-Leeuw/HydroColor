@@ -30,6 +30,10 @@ namespace HydroColor.ViewModels
         [ObservableProperty]
         bool showNumericTiltAndHeading = false; // display values for tilt, heading, and sun angles (shown in camera diagnostics mode)
 
+        // The text beside the waiting indicator: "hold steady" while images are being taken, then "processing"
+        [ObservableProperty]
+        string captureStatusText = Strings.CaptureImage_HoldSteady;
+
         [ObservableProperty]
         HydroColorImageType imageType;
 
@@ -319,6 +323,7 @@ namespace HydroColor.ViewModels
                 return; // a capture is already under way
             }
 
+            CaptureStatusText = Strings.CaptureImage_HoldSteady;
             WaitingForImageResults = true;
             CapturedImageData = new();
 
@@ -334,6 +339,11 @@ namespace HydroColor.ViewModels
             ToggleOrientation(SensorControl.STOP);
             try
             {
+                _secondImageState = 0;
+                _secondImageUsed = false;
+                _firstPercentOfRange = null;
+                _secondPercentOfRange = null;
+                CamControl.KeepRunningAfterCapture = true;   // the camera must stay open for the second image
                 CamControl.TakeRAWImage();
                 // Wait for ImageCaptureCompleted callback
             }
@@ -351,8 +361,59 @@ namespace HydroColor.ViewModels
         }
 
 
+        // Two-step capture. The first image uses the camera's own exposure and is a complete measurement.
+        // A second image is then taken at the same ISO with a longer exposure time, aimed to put the brightest
+        // color at TargetSignalFraction of the sensor's range, and replaces the first image's values only if it
+        // passes its checks. Anything that goes wrong with the second image leaves the first in use.
+        const double TargetSignalFraction = 0.60;
+        const double AcceptedSignalFraction = 0.75;      // a second image at or above this is not used
+        const double LargestExposureFactor = 16;
+        const double SmallestUsefulFactor = 1.05;        // the second image is always taken unless it would be no brighter than the first
+        const double LongestSecondExposureSeconds = 0.5;
+        const int SecondImageTimeoutMs = 5000;
+
+        // 0 = no second image requested, 1 = waiting for it, 2 = settled (arrived, failed or timed out)
+        int _secondImageState;
+        bool _secondImageUsed;
+        double _firstSignalFraction;
+        double _exposureFactor = 1;
+        ColorChannelData<double> _firstLightLevel;
+
+        // Each image's red, green and blue medians as a percent of the sensor's range (shown in diagnostics);
+        // null when not known
+        double[] _firstPercentOfRange;
+        double[] _secondPercentOfRange;
+
+        // The three colors' medians as a percent of the sensor's range, or null without a white level
+        static double[] PercentOfRange(ColorChannelData<double> median, ColorChannelData<double> black, double? whiteLevel)
+        {
+            if (whiteLevel == null)
+            {
+                return null;
+            }
+            double w = whiteLevel.Value;
+            return new[]
+            {
+                Math.Round(100 * (median.Red - black.Red) / (w - black.Red), 1),
+                Math.Round(100 * (median.Green - black.Green) / (w - black.Green), 1),
+                Math.Round(100 * (median.Blue - black.Blue) / (w - black.Blue), 1)
+            };
+        }
+
         async void ImageCaptureCompleted(object sender, ImageCaptureEventArgs e)
         {
+            // The second, brighter image of this capture, or its failure. Only one of arrival and time limit settles it.
+            if (Volatile.Read(ref _secondImageState) == 1)
+            {
+                if (Interlocked.CompareExchange(ref _secondImageState, 2, 1) == 1)
+                {
+                    // The last image has been taken; the phone no longer needs to stay on the target
+                    MainThread.BeginInvokeOnMainThread(() => CaptureStatusText = Strings.CaptureImage_ImageProcessingInProgress);
+                    await SecondImageArrived(e);
+                }
+                return;
+            }
+
             if (_captureResultHandled)
             {
                 return;
@@ -368,6 +429,13 @@ namespace HydroColor.ViewModels
                     return;
                 }
 
+                // Set if the image is too bright to measure
+                string tooBright = null;
+
+                // The first image's signal level and camera ISO, for choosing the second image's exposure
+                double? firstFraction = null;
+                double firstCameraISO = 0;
+
                 await Task.Factory.StartNew(() =>
                 {
                     CapturedImageData.LocalTimeStamp = DateTime.Now;
@@ -375,6 +443,10 @@ namespace HydroColor.ViewModels
 
                     // Reduce the raw image to the median value of each color as soon as possible, to reduce memory usage
                     CapturedImageData.MedianPixelValue = BayerPatternDemosaic.GetMedianPixelValues(e.ImageData);
+                    tooBright = BayerPatternDemosaic.CheckForSaturation(CapturedImageData.MedianPixelValue, e.ImageData.BlackLevel, e.ImageData.WhiteLevel);
+                    firstFraction = BayerPatternDemosaic.HighestSignalFraction(CapturedImageData.MedianPixelValue, e.ImageData.BlackLevel, e.ImageData.WhiteLevel);
+                    firstCameraISO = e.ImageData.CameraISO;
+                    _firstPercentOfRange = PercentOfRange(CapturedImageData.MedianPixelValue, e.ImageData.BlackLevel, e.ImageData.WhiteLevel);
 
                     CapturedImageData.BlackLevel = e.ImageData.BlackLevel;
                     CapturedImageData.SensorSensitivity = e.ImageData.SensorSensitivity;
@@ -385,36 +457,79 @@ namespace HydroColor.ViewModels
                     CapturedImageData.RawImageWidth = e.ImageData.ImageWidth;
                     CapturedImageData.RawImageHeight = e.ImageData.ImageHeight;
 
-                    // Camera diagnostics (null unless diagnostics mode is on)
+                    // Camera diagnostics (null unless diagnostics mode is on). The processing lines are added
+                    // when the capture is finished, for whichever image is used.
                     CapturedImageData.Diagnostics = e.ImageData.Diagnostics;
-                    if (CapturedImageData.Diagnostics != null)
-                    {
-                        AddProcessingDiagnostics(CapturedImageData);
-                    }
 
                     // clearing out the very large ImageData instance (Should go out of scope and be garbage collected regardless).
                     e.ImageData = null;
 
                 });
 
-                // Was getting intermittitent error on Android: 'Only the original thread that created a view hierarchy can touch its views'
-                // invoking this on the main thread seems to have solved this issue, but not 100% certain
-                MainThread.BeginInvokeOnMainThread(async () =>
+                if (tooBright != null)
                 {
-                    if (!_pageActive)
-                    {
-                        return; // the user left the page while the image was being processed
-                    }
-
+                    // In diagnostics mode the exposure values are added, since a rejected image has no results page to show them
                     try
                     {
-                        await Shell.Current.GoToAsync($"..", true, new Dictionary<string, object>
+                        if (CapturedImageData.Diagnostics != null)
                         {
-                            [ImageType.HCImageTag.ToString()] = CapturedImageData
-                        });
+                            AddProcessingDiagnostics(CapturedImageData);
+                            tooBright += "\n\n" + string.Join("\n", CapturedImageData.Diagnostics.Items
+                                .Where(i => i.Key.StartsWith("USED") || i.Key.StartsWith("Percent of range") || i.Key.StartsWith("Preview"))
+                                .Select(i => $"{i.Key}: {i.Value}"));
+                        }
                     }
                     catch
                     {
+                    }
+
+                    CaptureFailed(tooBright);
+                    return;
+                }
+
+                _firstSignalFraction = firstFraction ?? 0;
+                try
+                {
+                    _firstLightLevel = OpticalPropertiesCalculator.ComputeRelativeLightLevel(CapturedImageData);
+                }
+                catch
+                {
+                    _firstLightLevel = new();   // only shown in diagnostics
+                }
+
+                if (!PlanSecondImage(firstFraction, CapturedImageData.ExposureTime, firstCameraISO, out double secondSeconds, out string note))
+                {
+                    FinishCapture(note);
+                    return;
+                }
+
+                Volatile.Write(ref _secondImageState, 1);
+
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    try
+                    {
+                        if (!_pageActive || !CamControl.IsOpen)
+                        {
+                            throw new InvalidOperationException("the camera was closed");
+                        }
+                        CamControl.KeepRunningAfterCapture = false;   // the preview stops after this image, as before
+                        CamControl.TakeRAWImage(firstCameraISO, secondSeconds);
+                    }
+                    catch (Exception ex)
+                    {
+                        if (Interlocked.CompareExchange(ref _secondImageState, 2, 1) == 1)
+                        {
+                            FinishCapture("not taken: " + ex.Message);
+                        }
+                    }
+                });
+
+                _ = Task.Delay(SecondImageTimeoutMs).ContinueWith(t =>
+                {
+                    if (Interlocked.CompareExchange(ref _secondImageState, 2, 1) == 1)
+                    {
+                        FinishCapture("not used: the camera did not return it in time");
                     }
                 });
             }
@@ -424,6 +539,177 @@ namespace HydroColor.ViewModels
                 CaptureFailed(ex.Message);
             }
 
+        }
+
+        // Decides whether a second, brighter image is worth taking, and its exposure time
+        bool PlanSecondImage(double? firstFraction, double firstSeconds, double cameraISO, out double seconds, out string note)
+        {
+            seconds = 0;
+            note = null;
+            _exposureFactor = 1;
+
+            if (firstFraction == null)
+            {
+                note = "not taken: the phone reports no white level";
+                return false;
+            }
+
+            ManualExposureLimits limits;
+            try
+            {
+                limits = CamControl.GetManualExposureLimits();
+            }
+            catch
+            {
+                note = "not taken: the exposure limits could not be read";
+                return false;
+            }
+            if (!limits.Supported || cameraISO <= 0 || firstSeconds <= 0)
+            {
+                note = "not taken: this phone cannot set the exposure";
+                return false;
+            }
+
+            double wanted = firstFraction.Value > 0 ? TargetSignalFraction / firstFraction.Value : LargestExposureFactor;
+            wanted = Math.Clamp(wanted, 1, LargestExposureFactor);
+
+            // Not longer than the camera allows, and not longer than LongestSecondExposureSeconds
+            // (unless the first image was already longer than that)
+            double longest = Math.Min(limits.MaxExposureSeconds, Math.Max(firstSeconds, LongestSecondExposureSeconds));
+            seconds = Math.Min(firstSeconds * wanted, longest);
+            _exposureFactor = seconds / firstSeconds;
+
+            if (_exposureFactor < SmallestUsefulFactor)
+            {
+                note = "not taken: the first image is bright enough";
+                return false;
+            }
+            return true;
+        }
+
+        // The second image has arrived or failed. Its values replace the first image's only if it came from the
+        // same camera, is brighter than the first, and is below AcceptedSignalFraction.
+        async Task SecondImageArrived(ImageCaptureEventArgs e)
+        {
+            string note;
+            try
+            {
+                if (e.ImageData == null)
+                {
+                    note = "not used: " + (e.ErrorMessage ?? "the capture failed");
+                }
+                else
+                {
+                    note = await Task.Run(() =>
+                    {
+                        HydroColorRawImageData raw = e.ImageData;
+                        try
+                        {
+                            if (raw.CameraId != CapturedImageData.CameraId || raw.BayerFilterPattern != CapturedImageData.BayerFilterPattern ||
+                                raw.ImageWidth != CapturedImageData.RawImageWidth || raw.ImageHeight != CapturedImageData.RawImageHeight)
+                            {
+                                return "not used: it came from a different camera";
+                            }
+
+                            ColorChannelData<double> median = BayerPatternDemosaic.GetMedianPixelValues(raw);
+                            _secondPercentOfRange = PercentOfRange(median, raw.BlackLevel, raw.WhiteLevel);
+                            double? fraction = BayerPatternDemosaic.HighestSignalFraction(median, raw.BlackLevel, raw.WhiteLevel);
+                            if (fraction == null || fraction.Value >= AcceptedSignalFraction)
+                            {
+                                return "not used: too bright" + (fraction == null ? "" : string.Format(System.Globalization.CultureInfo.InvariantCulture, " ({0:F0}% of the range)", 100 * fraction.Value));
+                            }
+                            if (fraction.Value <= _firstSignalFraction)
+                            {
+                                return "not used: not brighter than the first image";
+                            }
+
+                            // The thumbnail, time, location and angles stay those of the first image
+                            CapturedImageData.MedianPixelValue = median;
+                            CapturedImageData.BlackLevel = raw.BlackLevel;
+                            CapturedImageData.SensorSensitivity = raw.SensorSensitivity;
+                            CapturedImageData.ExposureTime = raw.ExposureTime;
+                            if (raw.Diagnostics != null)
+                            {
+                                CapturedImageData.Diagnostics = raw.Diagnostics;
+                            }
+                            _secondImageUsed = true;
+                            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "used, at {0:F0}% of the range", 100 * fraction.Value);
+                        }
+                        finally
+                        {
+                            raw.RawImagePixelData = null;   // release the large raw image
+                        }
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                note = "not used: " + ex.Message;
+            }
+
+            FinishCapture(note);
+        }
+
+        // Ends the capture: returns to the previous page with the image data. In diagnostics mode the processing
+        // lines for the image that is used, and the outcome of the second image, are added first.
+        void FinishCapture(string secondImageNote)
+        {
+            try
+            {
+                if (CapturedImageData.Diagnostics != null)
+                {
+                    AddProcessingDiagnostics(CapturedImageData);
+
+                    CaptureDiagnostics twoStep = new();
+                    twoStep.Add("Second image", () => secondImageNote);
+                    twoStep.Add("Exposure factor", () => Math.Round(_exposureFactor, 2));
+                    twoStep.Add("First image percent of range (R G B)", () => _firstPercentOfRange);
+                    if (_secondPercentOfRange != null)
+                    {
+                        // shown whether or not the second image was used
+                        twoStep.Add("Second image percent of range (R G B)", () => _secondPercentOfRange);
+                    }
+                    twoStep.Add("First image light level (R G B)", () => new[] { _firstLightLevel.Red, _firstLightLevel.Green, _firstLightLevel.Blue });
+                    if (_secondImageUsed)
+                    {
+                        twoStep.Add("Second / first light level (R G B)", () =>
+                        {
+                            ColorChannelData<double> second = OpticalPropertiesCalculator.ComputeRelativeLightLevel(CapturedImageData);
+                            return new[]
+                            {
+                                Math.Round(second.Red / _firstLightLevel.Red, 4),
+                                Math.Round(second.Green / _firstLightLevel.Green, 4),
+                                Math.Round(second.Blue / _firstLightLevel.Blue, 4)
+                            };
+                        });
+                    }
+                    CapturedImageData.Diagnostics.Items.InsertRange(0, twoStep.Items);
+                }
+            }
+            catch
+            {
+            }
+
+            // Was getting intermittitent error on Android: 'Only the original thread that created a view hierarchy can touch its views'
+            // invoking this on the main thread seems to have solved this issue, but not 100% certain
+            MainThread.BeginInvokeOnMainThread(async () =>
+            {
+                if (!_pageActive)
+                {
+                    return; // the user left the page while the image was being processed
+                }
+
+                try
+                {
+                    await Shell.Current.GoToAsync($"..", true, new Dictionary<string, object>
+                    {
+                        [ImageType.HCImageTag.ToString()] = CapturedImageData
+                    });
+                }
+                catch
+                {
+                }
+            });
         }
 
         // Adds the values actually used for processing to the top of the diagnostics list.

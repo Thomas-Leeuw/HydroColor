@@ -12,6 +12,42 @@ namespace HydroColor.Services
         // of the preview's width), so a target that fills the drawn square is sure to fill the measured one.
         public const double DrawnSquareFraction = 0.30;
 
+        // A capture is rejected when the median of any color is at or above this fraction of the sensor's range
+        public const double MaxSignalFraction = 0.90;
+
+        // The highest of the three colors' medians as a fraction of the sensor's range (0 = black level,
+        // 1 = white level). Null when the phone reports no white level.
+        public static double? HighestSignalFraction(ColorChannelData<double> median, ColorChannelData<double> black, double? whiteLevel)
+        {
+            if (whiteLevel == null)
+            {
+                return null;
+            }
+
+            double w = whiteLevel.Value;
+            if (w <= black.Red || w <= black.Green || w <= black.Blue)
+            {
+                return null;
+            }
+
+            return Math.Max((median.Red - black.Red) / (w - black.Red),
+                   Math.Max((median.Green - black.Green) / (w - black.Green),
+                            (median.Blue - black.Blue) / (w - black.Blue)));
+        }
+
+        // Returns a message if any color's median is too near the top of the sensor's range to be trusted,
+        // otherwise null. Not checked when the phone reports no white level.
+        public static string CheckForSaturation(ColorChannelData<double> median, ColorChannelData<double> black, double? whiteLevel)
+        {
+            double? highest = HighestSignalFraction(median, black, whiteLevel);
+            if (highest == null || highest.Value < MaxSignalFraction)
+            {
+                return null;
+            }
+
+            return $"The image is too bright to measure (the signal is at {Math.Round(100 * Math.Min(highest.Value, 1))}% of the camera's range).";
+        }
+
         public ColorChannelData<UInt16[,]> Bayer2RGB(UInt16[,] imageData, int ImageHeight, int ImageWidth, BayerFilterType bayerFilterType)
         {
             int[] Roffset = new int[2];

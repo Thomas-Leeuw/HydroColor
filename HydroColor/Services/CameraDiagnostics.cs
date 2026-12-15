@@ -80,13 +80,74 @@ namespace HydroColor.Services
             }
         }
 
-        // One line per value, for a single image
-        public string ToDisplayText()
+        // The headings the values are shown under, in display order
+        static readonly string[] Sections = { "RESULT", "EXPOSURE", "FOCUS AND LENS", "CAMERA AND SENSOR" };
+
+        static readonly string[] ResultLabelStarts =
         {
-            return DeviceHeader() + "\n\n" + string.Join("\n", Items.Select(i => $"{i.Key}: {i.Value}"));
+            "USED", "Second image", "Exposure factor", "First image", "Second / first",
+            "Measured square", "Computed light level", "Counts above black", "Percent of range"
+        };
+
+        static readonly HashSet<string> ExposureLabels = new()
+        {
+            "Preview metering region", "Preview auto-exposure state", "Preview ISO", "Preview exposure time (ns)",
+            "Auto-exposure state", "Exposure compensation", "Exposure metering regions allowed", "Post-raw boost",
+            "ISO range", "Highest analog ISO", "Exposure time range (ns)",
+            "ISO, EXIF", "ISO range of format", "Exposure time, EXIF (s)", "Exposure time, camera (s)",
+            "Exposure mode", "Exposure offset", "Exposure bias",
+            "Exposure metering rectangle", "Smallest metering rectangle", "Default rectangle for the centre point"
+        };
+
+        static readonly HashSet<string> FocusAndLensLabels = new()
+        {
+            "Focus distance (1/m)", "Focus distance calibration", "Autofocus mode", "Lens state", "Lens position (0 to 1)",
+            "Aperture (f-number)", "Available apertures", "Aperture, camera (f-number)", "Aperture, EXIF (f-number)",
+            "Lens filter density", "Focal length (mm)", "Zoom ratio", "Zoom factor", "Lens model"
+        };
+
+        // The heading a value is shown under. A label that is not listed goes under the last heading.
+        static string SectionOf(string label)
+        {
+            if (ResultLabelStarts.Any(start => label.StartsWith(start, StringComparison.Ordinal)))
+            {
+                return Sections[0];
+            }
+            if (ExposureLabels.Contains(label))
+            {
+                return Sections[1];
+            }
+            if (FocusAndLensLabels.Contains(label))
+            {
+                return Sections[2];
+            }
+            return Sections[3];
         }
 
-        // One line per value, with the three images side by side
+        // The lines under their headings, each heading followed by its lines in their original order.
+        // A heading with no lines is left out.
+        static string Grouped<T>(IEnumerable<T> entries, Func<T, string> label, Func<T, string> line)
+        {
+            List<T> all = entries.ToList();
+            List<string> blocks = new();
+            foreach (string section in Sections)
+            {
+                List<string> lines = all.Where(entry => SectionOf(label(entry)) == section).Select(line).ToList();
+                if (lines.Count > 0)
+                {
+                    blocks.Add(section + "\n" + string.Join("\n", lines));
+                }
+            }
+            return string.Join("\n\n", blocks);
+        }
+
+        // One line per value under its heading, for a single image
+        public string ToDisplayText()
+        {
+            return DeviceHeader() + "\n\n" + Grouped(Items, i => i.Key, i => $"{i.Key}: {i.Value}");
+        }
+
+        // One line per value under its heading, with the three images side by side
         public static string ToSummaryText(CaptureDiagnostics grayCard, CaptureDiagnostics sky, CaptureDiagnostics water)
         {
             string Find(CaptureDiagnostics d, string label) => d?.Items.FirstOrDefault(i => i.Key == label).Value ?? NotReported;
@@ -105,7 +166,7 @@ namespace HydroColor.Services
 
             return DeviceHeader() + "\n\n"
                 + "Order: gray card | sky | water\n\n"
-                + string.Join("\n", labels.Select(Row));
+                + Grouped(labels, label => label, Row);
         }
     }
 }
