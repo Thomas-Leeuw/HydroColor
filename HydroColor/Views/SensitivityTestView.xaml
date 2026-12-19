@@ -65,6 +65,7 @@
             <Button Text="Start" Command="{Binding StartCommand}"/>
             <Button Text="Cancel" Command="{Binding CancelCommand}"/>
             <Button Text="Copy" Command="{Binding CopyCommand}"/>
+            <Button Text="Email" Command="{Binding EmailCommand}"/>
         </HorizontalStackLayout>
 
         <ScrollView Grid.Row="3" Orientation="Both">
@@ -72,7 +73,7 @@
                    FontFamily="{OnPlatform Android=monospace, iOS=Menlo}"
                    FontSize="10"
                    TextColor="White"
-                   WidthRequest="1500"
+                   WidthRequest="2000"
                    HorizontalOptions="Start"
                    LineBreakMode="WordWrap"/>
         </ScrollView>

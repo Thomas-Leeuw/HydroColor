@@ -849,6 +849,14 @@ namespace HydroColor.Platforms.Android
                     break;
             }
 
+            // A sensor that is not a Bayer color sensor (monochrome, near-infrared, or one that delivers combined RGB)
+            // cannot be split into red, green and blue. The capture is stopped instead of giving a wrong result.
+            if (bayerFilter == BayerFilterType.Unknown)
+            {
+                ReportCaptureFailed($"This camera's sensor is not a type HydroColor can measure with (color arrangement: {pixelFormat}).");
+                return;
+            }
+
             // The black level is reported for each position of the 2x2 Bayer pattern.
             // GetChannelBlackLevels assigns the positions to red, green and blue using the Bayer pattern
             // (the two green positions are averaged, as the green pixels are).

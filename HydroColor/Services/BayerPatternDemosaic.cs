@@ -265,6 +265,43 @@ namespace HydroColor.Services
             return medians;
         }
 
+        // The median at each of the four positions of the 2x2 color tile over the measured square, in reading order
+        // (top-left, top-right, bottom-left, bottom-right). The reported color pattern is not used, so the result
+        // shows where the colors really are. Sensitivity test only.
+        public static double[] GetPositionMedians(HydroColorRawImageData rawImage)
+        {
+            UInt16[,] data = new UInt16[rawImage.ImageHeight, rawImage.RowStride / 2];
+            Buffer.BlockCopy(rawImage.RawImagePixelData, 0, data, 0, rawImage.ImageHeight * rawImage.RowStride);
+
+            // The same square as GetMedianPixelValues, in tiles (one tile is 2x2 raw pixels)
+            int tileRows = rawImage.ImageHeight / 2;
+            int tileCols = rawImage.ImageWidth / 2;
+            int squareSize = (int)(Math.Min(tileRows, tileCols) * MeasuredSquareFraction);
+            int startRow = tileRows / 2 - squareSize / 2;
+            int endRow = tileRows / 2 + squareSize / 2;
+            int startCol = tileCols / 2 - squareSize / 2;
+            int endCol = tileCols / 2 + squareSize / 2;
+
+            double[] medians = new double[4];
+            for (int position = 0; position < 4; position++)
+            {
+                int rowOffset = position / 2;
+                int colOffset = position % 2;
+
+                UInt16[] pixels = new UInt16[(endRow - startRow + 1) * (endCol - startCol + 1)];
+                int i = 0;
+                for (int row = startRow; row <= endRow; row++)
+                {
+                    for (int col = startCol; col <= endCol; col++)
+                    {
+                        pixels[i++] = data[2 * row + rowOffset, 2 * col + colOffset];
+                    }
+                }
+                medians[position] = InterpolatedMedian(pixels);
+            }
+            return medians;
+        }
+
         public double GetMedian(UInt16[,] Data, int PixelSquareSize)
         {
             int startRow = Data.GetLength(0) / 2 - PixelSquareSize / 2;

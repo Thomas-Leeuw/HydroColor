@@ -630,13 +630,20 @@ Your HydroColor data file is attached. Do not reply to this email.";
         // The "Sending Email" popup while it is open, so the safety net below can close it
         SendingEmailPopup _emailBusyPopup;
 
-        // Called from the Library page. async void, so an error here would crash the app:
+        // Called from the Library page
+        public void EmailDataFile() => RunEmail(() => EmailDataFileSteps());
+
+        // Emails a text made by the app as a .txt attachment (the sensitivity test results)
+        public void EmailTextFile(string text, string attachmentName, string subject, string body) =>
+            RunEmail(() => EmailDataFileSteps(text, attachmentName, subject, body));
+
+        // async void, so an error here would crash the app:
         // anything unexpected is caught and shown as "Email Failed" instead.
-        public async void EmailDataFile()
+        async void RunEmail(Func<Task> steps)
         {
             try
             {
-                await EmailDataFileSteps();
+                await steps();
             }
             catch (Exception ex)
             {
@@ -666,8 +673,10 @@ Your HydroColor data file is attached. Do not reply to this email.";
             }
         }
 
-        // The email steps: choose the address, the file name suffix, send, report the result
-        private async Task EmailDataFileSteps()
+        // The email steps: choose the address, the file name suffix, send, report the result.
+        // With no arguments the data file is sent. When a text is given, it is sent as the attachment
+        // under the given name, and the file name suffix is not asked for.
+        private async Task EmailDataFileSteps(string text = null, string textAttachmentName = null, string subject = null, string body = null)
         {
             string address = await DisplayEmailAddresses();
             if (address == null) // cancelled
@@ -716,23 +725,38 @@ Your HydroColor data file is attached. Do not reply to this email.";
                 }
             }
 
-            string savedName = Preferences.Default.Get(PreferenceKeys.UserEnteredDataFileSuffix, "");
-            string customFilenameSuffix = await Shell.Current.CurrentPage.DisplayPromptAsync(Strings.FileReaderWriter_ConfirmSendEmailTitle, $"{Strings.FileReaderWriter_ConfirmSendEmailMessage_1}\n\n{address}\n\n {Strings.FileReaderWriter_ConfirmSendEmailMessage_2}", Strings.FileReaderWriter_ConfirmSendEmailMessageSendButton, Strings.FileReaderWriter_ConfirmSendEmailMessageCancelButton, initialValue: savedName);
-            if (customFilenameSuffix == null)
-            {
-                return;
-            }
-
-            Preferences.Default.Set(PreferenceKeys.UserEnteredDataFileSuffix, customFilenameSuffix);
-
             string attachmentName;
-            if (string.IsNullOrEmpty(customFilenameSuffix))
+            if (text != null)
             {
-                attachmentName = DataFileName;
+                // A text made by the app: confirm the address; there is no file name to choose
+                bool send = await Shell.Current.CurrentPage.DisplayAlertAsync(Strings.FileReaderWriter_ConfirmSendEmailTitle,
+                    $"Send the sensitivity test results to:\n\n{address}",
+                    Strings.FileReaderWriter_ConfirmSendEmailMessageSendButton, Strings.FileReaderWriter_ConfirmSendEmailMessageCancelButton);
+                if (!send)
+                {
+                    return;
+                }
+                attachmentName = textAttachmentName;
             }
             else
             {
-                attachmentName = $"HydroColor_{customFilenameSuffix}.txt";
+                string savedName = Preferences.Default.Get(PreferenceKeys.UserEnteredDataFileSuffix, "");
+                string customFilenameSuffix = await Shell.Current.CurrentPage.DisplayPromptAsync(Strings.FileReaderWriter_ConfirmSendEmailTitle, $"{Strings.FileReaderWriter_ConfirmSendEmailMessage_1}\n\n{address}\n\n {Strings.FileReaderWriter_ConfirmSendEmailMessage_2}", Strings.FileReaderWriter_ConfirmSendEmailMessageSendButton, Strings.FileReaderWriter_ConfirmSendEmailMessageCancelButton, initialValue: savedName);
+                if (customFilenameSuffix == null)
+                {
+                    return;
+                }
+
+                Preferences.Default.Set(PreferenceKeys.UserEnteredDataFileSuffix, customFilenameSuffix);
+
+                if (string.IsNullOrEmpty(customFilenameSuffix))
+                {
+                    attachmentName = DataFileName;
+                }
+                else
+                {
+                    attachmentName = $"HydroColor_{customFilenameSuffix}.txt";
+                }
             }
 
 
@@ -746,7 +770,7 @@ Your HydroColor data file is attached. Do not reply to this email.";
             try
             {
                 // Note: MailKit has failed on older Android devices with an ssl handshake exception.
-                await MailKitSendEmail(address, attachmentName);
+                await MailKitSendEmail(address, attachmentName, subject, body, text == null ? null : System.Text.Encoding.UTF8.GetBytes(text));
                 EmailSent = true;
             }
             catch (Exception ex)
@@ -761,7 +785,9 @@ Your HydroColor data file is attached. Do not reply to this email.";
 
             if (EmailSent)
             {
-                await Shell.Current.CurrentPage.DisplayAlertAsync(Strings.FileReaderWriter_EmailSentTitle, $"{Strings.FileReaderWriter_EmailSentMessage_1}\n\n{address}\n\n{Strings.FileReaderWriter_EmailSentMessage_2}", Strings.FileReaderWriter_EmailSentDismissButton);
+                // The translated first line names the data file, so a text gets its own
+                string sentTo = text != null ? "Sensitivity test results sent to:" : Strings.FileReaderWriter_EmailSentMessage_1;
+                await Shell.Current.CurrentPage.DisplayAlertAsync(Strings.FileReaderWriter_EmailSentTitle, $"{sentTo}\n\n{address}\n\n{Strings.FileReaderWriter_EmailSentMessage_2}", Strings.FileReaderWriter_EmailSentDismissButton);
             }
             else
             {
@@ -780,18 +806,18 @@ Your HydroColor data file is attached. Do not reply to this email.";
 
         }
 
-        public async Task MailKitSendEmail(string address, string attachmentName)
+        // Sends the data file, or the given content in its place. Subject and body default to those of the data file email.
+        public async Task MailKitSendEmail(string address, string attachmentName, string subject = null, string body = null, byte[] content = null)
         {
-            await Task.Factory.StartNew(() => { 
+            await Task.Factory.StartNew(() => {
             var message = new MimeMessage();
             message.From.Add(new MailboxAddress(EmailSenderName, Secrets.EmailAddress));
             message.To.Add(new MailboxAddress(EmailReceiverName, address));
-            message.Subject = EmailSubject;
+            message.Subject = subject ?? EmailSubject;
 
             var builder = new BodyBuilder();
-            builder.TextBody = EmailBody;
-            string DataFilePath = GetDataFileName();
-            byte[] byteData = File.ReadAllBytes(DataFilePath);
+            builder.TextBody = body ?? EmailBody;
+            byte[] byteData = content ?? File.ReadAllBytes(GetDataFileName());
             builder.Attachments.Add(attachmentName, byteData);
             message.Body = builder.ToMessageBody();
 
