@@ -361,31 +361,34 @@ namespace HydroColor.ViewModels
         }
 
 
-        // Two-step capture. The first image uses the camera's own exposure and is a complete measurement.
-        // A second image is then taken at the same ISO with a longer exposure time, aimed to put the brightest
-        // color at TargetSignalFraction of the sensor's range, and replaces the first image's values only if it
-        // passes its checks. Anything that goes wrong with the second image leaves the first in use.
+        // Two-step capture. The first image uses the camera's own exposure and only measures how bright the
+        // target is. The second image is the measurement: it is always taken at the camera's lowest ISO, with
+        // the exposure time set to put the brightest color at TargetSignalFraction of the sensor's range. If
+        // the second image cannot be taken, or is too bright, the capture fails.
+        //
+        // Why the ISO is fixed: the reflectance is a ratio of the three images' light levels, so a sensitivity
+        // that is the same in all three cancels exactly. The ISO a phone reports is not accurate enough to
+        // divide out when it differs between images (a Pixel 6 reports it rounded down, up to 2% off at low
+        // ISO), and sensors behave least well at high gain (an iPhone SE read 1.5 to 3% high near its maximum).
+        // The lowest ISO also gives the longest exposure times and the least noise. Tests of 2026-12-22.
         const double TargetSignalFraction = 0.60;
-        const double AcceptedSignalFraction = 0.75;      // a second image at or above this is not used
         const double LargestExposureFactor = 16;
-        const double SmallestUsefulFactor = 1.05;        // the second image is always taken unless it would be no brighter than the first
         const double LongestSecondExposureSeconds = 0.5;
         const int SecondImageTimeoutMs = 5000;
 
         // 0 = no second image requested, 1 = waiting for it, 2 = settled (arrived, failed or timed out)
         int _secondImageState;
         bool _secondImageUsed;
-        double _firstSignalFraction;
         double _exposureFactor = 1;
         ColorChannelData<double> _firstLightLevel;
 
-        // Each image's red, green and blue medians as a percent of the sensor's range (shown in diagnostics);
-        // null when not known
+        // Each image's red, green and blue measured values as a percent of the sensor's range (shown in
+        // diagnostics); null when not known
         double[] _firstPercentOfRange;
         double[] _secondPercentOfRange;
 
-        // The three colors' medians as a percent of the sensor's range, or null without a white level
-        static double[] PercentOfRange(ColorChannelData<double> median, ColorChannelData<double> black, double? whiteLevel)
+        // The three colors' measured values as a percent of the sensor's range, or null without a white level
+        static double[] PercentOfRange(ColorChannelData<double> value, ColorChannelData<double> black, double? whiteLevel)
         {
             if (whiteLevel == null)
             {
@@ -394,9 +397,9 @@ namespace HydroColor.ViewModels
             double w = whiteLevel.Value;
             return new[]
             {
-                Math.Round(100 * (median.Red - black.Red) / (w - black.Red), 1),
-                Math.Round(100 * (median.Green - black.Green) / (w - black.Green), 1),
-                Math.Round(100 * (median.Blue - black.Blue) / (w - black.Blue), 1)
+                Math.Round(100 * (value.Red - black.Red) / (w - black.Red), 1),
+                Math.Round(100 * (value.Green - black.Green) / (w - black.Green), 1),
+                Math.Round(100 * (value.Blue - black.Blue) / (w - black.Blue), 1)
             };
         }
 
@@ -429,24 +432,18 @@ namespace HydroColor.ViewModels
                     return;
                 }
 
-                // Set if the image is too bright to measure
-                string tooBright = null;
-
-                // The first image's signal level and camera ISO, for choosing the second image's exposure
+                // The first image's signal level, for setting the exposure of the second (measurement) image
                 double? firstFraction = null;
-                double firstCameraISO = 0;
 
                 await Task.Factory.StartNew(() =>
                 {
                     CapturedImageData.LocalTimeStamp = DateTime.Now;
                     CapturedImageData.UTCOffset = DateTimeOffset.Now.Offset.TotalHours;
 
-                    // Reduce the raw image to the median value of each color as soon as possible, to reduce memory usage
-                    CapturedImageData.MedianPixelValue = BayerPatternDemosaic.GetMedianPixelValues(e.ImageData);
-                    tooBright = BayerPatternDemosaic.CheckForSaturation(CapturedImageData.MedianPixelValue, e.ImageData.BlackLevel, e.ImageData.WhiteLevel);
-                    firstFraction = BayerPatternDemosaic.HighestSignalFraction(CapturedImageData.MedianPixelValue, e.ImageData.BlackLevel, e.ImageData.WhiteLevel);
-                    firstCameraISO = e.ImageData.CameraISO;
-                    _firstPercentOfRange = PercentOfRange(CapturedImageData.MedianPixelValue, e.ImageData.BlackLevel, e.ImageData.WhiteLevel);
+                    // Reduce the raw image to one measured value for each color as soon as possible, to reduce memory usage
+                    CapturedImageData.MeasuredPixelValue = BayerPatternDemosaic.GetMeasuredPixelValues(e.ImageData);
+                    firstFraction = BayerPatternDemosaic.HighestSignalFraction(CapturedImageData.MeasuredPixelValue, e.ImageData.BlackLevel, e.ImageData.WhiteLevel);
+                    _firstPercentOfRange = PercentOfRange(CapturedImageData.MeasuredPixelValue, e.ImageData.BlackLevel, e.ImageData.WhiteLevel);
 
                     CapturedImageData.BlackLevel = e.ImageData.BlackLevel;
                     CapturedImageData.SensorSensitivity = e.ImageData.SensorSensitivity;
@@ -466,28 +463,6 @@ namespace HydroColor.ViewModels
 
                 });
 
-                if (tooBright != null)
-                {
-                    // In diagnostics mode the exposure values are added, since a rejected image has no results page to show them
-                    try
-                    {
-                        if (CapturedImageData.Diagnostics != null)
-                        {
-                            AddProcessingDiagnostics(CapturedImageData);
-                            tooBright += "\n\n" + string.Join("\n", CapturedImageData.Diagnostics.Items
-                                .Where(i => i.Key.StartsWith("USED") || i.Key.StartsWith("Percent of range") || i.Key.StartsWith("Preview"))
-                                .Select(i => $"{i.Key}: {i.Value}"));
-                        }
-                    }
-                    catch
-                    {
-                    }
-
-                    CaptureFailed(tooBright);
-                    return;
-                }
-
-                _firstSignalFraction = firstFraction ?? 0;
                 try
                 {
                     _firstLightLevel = OpticalPropertiesCalculator.ComputeRelativeLightLevel(CapturedImageData);
@@ -497,9 +472,9 @@ namespace HydroColor.ViewModels
                     _firstLightLevel = new();   // only shown in diagnostics
                 }
 
-                if (!PlanSecondImage(firstFraction, CapturedImageData.ExposureTime, firstCameraISO, out double secondSeconds, out string note))
+                if (!PlanSecondImage(firstFraction, CapturedImageData.ExposureTime, CapturedImageData.SensorSensitivity, out double secondISO, out double secondSeconds, out string problem))
                 {
-                    FinishCapture(note);
+                    CaptureFailed(problem);
                     return;
                 }
 
@@ -514,13 +489,13 @@ namespace HydroColor.ViewModels
                             throw new InvalidOperationException("the camera was closed");
                         }
                         CamControl.KeepRunningAfterCapture = false;   // the preview stops after this image, as before
-                        CamControl.TakeRAWImage(firstCameraISO, secondSeconds);
+                        CamControl.TakeRAWImage(secondISO, secondSeconds);
                     }
                     catch (Exception ex)
                     {
                         if (Interlocked.CompareExchange(ref _secondImageState, 2, 1) == 1)
                         {
-                            FinishCapture("not taken: " + ex.Message);
+                            CaptureFailed("The measurement image could not be taken: " + ex.Message);
                         }
                     }
                 });
@@ -529,7 +504,7 @@ namespace HydroColor.ViewModels
                 {
                     if (Interlocked.CompareExchange(ref _secondImageState, 2, 1) == 1)
                     {
-                        FinishCapture("not used: the camera did not return it in time");
+                        CaptureFailed("The camera did not return the measurement image in time.");
                     }
                 });
             }
@@ -541,99 +516,103 @@ namespace HydroColor.ViewModels
 
         }
 
-        // Decides whether a second, brighter image is worth taking, and its exposure time
-        bool PlanSecondImage(double? firstFraction, double firstSeconds, double cameraISO, out double seconds, out string note)
+        // Sets the ISO and exposure time of the measurement image: the camera's lowest ISO, and the time that
+        // brings the brightest color to TargetSignalFraction. The first image's sensitivity is used only for
+        // this aim. Returns false, with the reason, when the phone cannot set the exposure.
+        bool PlanSecondImage(double? firstFraction, double firstSeconds, double firstSensitivity, out double iso, out double seconds, out string problem)
         {
+            iso = 0;
             seconds = 0;
-            note = null;
+            problem = null;
             _exposureFactor = 1;
 
             if (firstFraction == null)
             {
-                note = "not taken: the phone reports no white level";
+                problem = "This phone does not report the sensor's range, so the exposure cannot be set.";
                 return false;
             }
 
-            ManualExposureLimits limits;
+            ManualExposureLimits limits = null;
             try
             {
                 limits = CamControl.GetManualExposureLimits();
             }
             catch
             {
-                note = "not taken: the exposure limits could not be read";
-                return false;
             }
-            if (!limits.Supported || cameraISO <= 0 || firstSeconds <= 0)
+            if (limits == null || !limits.Supported || limits.MinISO <= 0 || firstSensitivity <= 0 || firstSeconds <= 0)
             {
-                note = "not taken: this phone cannot set the exposure";
+                problem = "This phone does not let the app set the ISO and exposure time.";
                 return false;
             }
+            iso = limits.MinISO;
 
-            double wanted = firstFraction.Value > 0 ? TargetSignalFraction / firstFraction.Value : LargestExposureFactor;
-            wanted = Math.Clamp(wanted, 1, LargestExposureFactor);
+            // How much brighter (or darker) the measurement image should be than the first
+            double wanted = firstFraction.Value > 0
+                ? Math.Min(TargetSignalFraction / firstFraction.Value, LargestExposureFactor)
+                : LargestExposureFactor;
 
-            // Not longer than the camera allows, and not longer than LongestSecondExposureSeconds
-            // (unless the first image was already longer than that)
+            // The time that gives that at the lowest ISO. Not longer than the camera allows, and not longer than
+            // LongestSecondExposureSeconds (unless the first image was already longer than that).
             double longest = Math.Min(limits.MaxExposureSeconds, Math.Max(firstSeconds, LongestSecondExposureSeconds));
-            seconds = Math.Min(firstSeconds * wanted, longest);
-            _exposureFactor = seconds / firstSeconds;
+            seconds = Math.Clamp(firstSeconds * (firstSensitivity / iso) * wanted, limits.MinExposureSeconds, longest);
 
-            if (_exposureFactor < SmallestUsefulFactor)
-            {
-                note = "not taken: the first image is bright enough";
-                return false;
-            }
+            // The brightening expected after those limits
+            _exposureFactor = (seconds * iso) / (firstSeconds * firstSensitivity);
             return true;
         }
 
-        // The second image has arrived or failed. Its values replace the first image's only if it came from the
-        // same camera, is brighter than the first, and is below AcceptedSignalFraction.
+        // The measurement image has arrived or failed. It is used unless it is too bright; otherwise the capture fails.
         async Task SecondImageArrived(ImageCaptureEventArgs e)
         {
-            string note;
+            string problem = null;
+            string note = null;
             try
             {
                 if (e.ImageData == null)
                 {
-                    note = "not used: " + (e.ErrorMessage ?? "the capture failed");
+                    problem = e.ErrorMessage ?? "The camera did not return the measurement image.";
                 }
                 else
                 {
-                    note = await Task.Run(() =>
+                    await Task.Run(() =>
                     {
                         HydroColorRawImageData raw = e.ImageData;
                         try
                         {
-                            if (raw.CameraId != CapturedImageData.CameraId || raw.BayerFilterPattern != CapturedImageData.BayerFilterPattern ||
-                                raw.ImageWidth != CapturedImageData.RawImageWidth || raw.ImageHeight != CapturedImageData.RawImageHeight)
-                            {
-                                return "not used: it came from a different camera";
-                            }
+                            ColorChannelData<double> measured = BayerPatternDemosaic.GetMeasuredPixelValues(raw);
+                            _secondPercentOfRange = PercentOfRange(measured, raw.BlackLevel, raw.WhiteLevel);
+                            double? fraction = BayerPatternDemosaic.HighestSignalFraction(measured, raw.BlackLevel, raw.WhiteLevel);
 
-                            ColorChannelData<double> median = BayerPatternDemosaic.GetMedianPixelValues(raw);
-                            _secondPercentOfRange = PercentOfRange(median, raw.BlackLevel, raw.WhiteLevel);
-                            double? fraction = BayerPatternDemosaic.HighestSignalFraction(median, raw.BlackLevel, raw.WhiteLevel);
-                            if (fraction == null || fraction.Value >= AcceptedSignalFraction)
+                            problem = BayerPatternDemosaic.CheckForSaturation(measured, raw.BlackLevel, raw.WhiteLevel);
+                            if (problem != null)
                             {
-                                return "not used: too bright" + (fraction == null ? "" : string.Format(System.Globalization.CultureInfo.InvariantCulture, " ({0:F0}% of the range)", 100 * fraction.Value));
-                            }
-                            if (fraction.Value <= _firstSignalFraction)
-                            {
-                                return "not used: not brighter than the first image";
+                                // In diagnostics mode the settings are added, since a rejected image has no results page
+                                if (CapturedImageData.Diagnostics != null)
+                                {
+                                    problem += string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                        "\n\nISO {0:G6}, exposure {1:G6} s, percent of range (R G B) {2}",
+                                        raw.SensorSensitivity, raw.ExposureTime, string.Join(" ", _secondPercentOfRange ?? Array.Empty<double>()));
+                                }
+                                return;
                             }
 
                             // The thumbnail, time, location and angles stay those of the first image
-                            CapturedImageData.MedianPixelValue = median;
+                            CapturedImageData.MeasuredPixelValue = measured;
                             CapturedImageData.BlackLevel = raw.BlackLevel;
                             CapturedImageData.SensorSensitivity = raw.SensorSensitivity;
                             CapturedImageData.ExposureTime = raw.ExposureTime;
+                            CapturedImageData.BayerFilterPattern = raw.BayerFilterPattern;
+                            CapturedImageData.CameraId = raw.CameraId;
+                            CapturedImageData.RawImageWidth = raw.ImageWidth;
+                            CapturedImageData.RawImageHeight = raw.ImageHeight;
+                            CapturedImageData.PercentOfRange = _secondPercentOfRange;
                             if (raw.Diagnostics != null)
                             {
                                 CapturedImageData.Diagnostics = raw.Diagnostics;
                             }
                             _secondImageUsed = true;
-                            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "used, at {0:F0}% of the range", 100 * fraction.Value);
+                            note = fraction == null ? "used" : string.Format(System.Globalization.CultureInfo.InvariantCulture, "used, at {0:F0}% of the range", 100 * fraction.Value);
                         }
                         finally
                         {
@@ -644,9 +623,14 @@ namespace HydroColor.ViewModels
             }
             catch (Exception ex)
             {
-                note = "not used: " + ex.Message;
+                problem = ex.Message;
             }
 
+            if (problem != null)
+            {
+                CaptureFailed(problem);
+                return;
+            }
             FinishCapture(note);
         }
 
@@ -719,14 +703,14 @@ namespace HydroColor.ViewModels
             try
             {
                 CaptureDiagnostics used = new();
-                ColorChannelData<double> m = image.MedianPixelValue;
+                ColorChannelData<double> m = image.MeasuredPixelValue;
                 ColorChannelData<double> b = image.BlackLevel;
                 double? whiteLevel = image.Diagnostics.WhiteLevel;
 
                 used.Add("USED exposure time (s)", () => image.ExposureTime);
                 used.Add("USED sensitivity", () => image.SensorSensitivity);
                 used.Add("USED black level (R G B)", () => new[] { b.Red, b.Green, b.Blue });
-                used.Add("USED median count (R G B)", () => new[] { m.Red, m.Green, m.Blue });
+                used.Add("USED pixel value (R G B)", () => new[] { m.Red, m.Green, m.Blue });
                 used.Add("Measured square (raw pixels)", () =>
                 {
                     int side = 2 * ((int)(Math.Min(image.RawImageWidth, image.RawImageHeight) / 2 * BayerPatternDemosaic.MeasuredSquareFraction) + 1);

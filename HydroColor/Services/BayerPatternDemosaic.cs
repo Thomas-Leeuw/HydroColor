@@ -12,12 +12,15 @@ namespace HydroColor.Services
         // of the preview's width), so a target that fills the drawn square is sure to fill the measured one.
         public const double DrawnSquareFraction = 0.30;
 
-        // A capture is rejected when the median of any color is at or above this fraction of the sensor's range
+        // A capture is rejected when the measured value of any color is at or above this fraction of the sensor's range
         public const double MaxSignalFraction = 0.90;
 
-        // The highest of the three colors' medians as a fraction of the sensor's range (0 = black level,
+        // The share of the pixels, in the middle of their range of values, that is averaged
+        public const double MiddleFraction = 0.5;
+
+        // The highest of the three colors' measured values as a fraction of the sensor's range (0 = black level,
         // 1 = white level). Null when the phone reports no white level.
-        public static double? HighestSignalFraction(ColorChannelData<double> median, ColorChannelData<double> black, double? whiteLevel)
+        public static double? HighestSignalFraction(ColorChannelData<double> value, ColorChannelData<double> black, double? whiteLevel)
         {
             if (whiteLevel == null)
             {
@@ -30,16 +33,16 @@ namespace HydroColor.Services
                 return null;
             }
 
-            return Math.Max((median.Red - black.Red) / (w - black.Red),
-                   Math.Max((median.Green - black.Green) / (w - black.Green),
-                            (median.Blue - black.Blue) / (w - black.Blue)));
+            return Math.Max((value.Red - black.Red) / (w - black.Red),
+                   Math.Max((value.Green - black.Green) / (w - black.Green),
+                            (value.Blue - black.Blue) / (w - black.Blue)));
         }
 
-        // Returns a message if any color's median is too near the top of the sensor's range to be trusted,
+        // Returns a message if any color's measured value is too near the top of the sensor's range to be trusted,
         // otherwise null. Not checked when the phone reports no white level.
-        public static string CheckForSaturation(ColorChannelData<double> median, ColorChannelData<double> black, double? whiteLevel)
+        public static string CheckForSaturation(ColorChannelData<double> value, ColorChannelData<double> black, double? whiteLevel)
         {
-            double? highest = HighestSignalFraction(median, black, whiteLevel);
+            double? highest = HighestSignalFraction(value, black, whiteLevel);
             if (highest == null || highest.Value < MaxSignalFraction)
             {
                 return null;
@@ -241,9 +244,10 @@ namespace HydroColor.Services
             return BlackLevel;
         }
 
-        // Converts a raw camera image into the median pixel value of each color channel.
+        // Converts a raw camera image into one measured pixel value for each color channel: the mean of the
+        // middle half of the pixels of the measured square (see MiddleHalfMean).
         // Used for every measurement image and by the sensitivity test, so both are processed the same way.
-        public static ColorChannelData<double> GetMedianPixelValues(HydroColorRawImageData rawImage)
+        public static ColorChannelData<double> GetMeasuredPixelValues(HydroColorRawImageData rawImage)
         {
             BayerPatternDemosaic BPD = new BayerPatternDemosaic();
 
@@ -258,22 +262,22 @@ namespace HydroColor.Services
             int minDimension = Math.Min(RGBImages.Red.GetLength(0), RGBImages.Red.GetLength(1));
             int squareSize = (int)(minDimension * MeasuredSquareFraction);
 
-            ColorChannelData<double> medians = new();
-            medians.Red = BPD.GetMedian(RGBImages.Red, squareSize);
-            medians.Green = BPD.GetMedian(RGBImages.Green, squareSize);
-            medians.Blue = BPD.GetMedian(RGBImages.Blue, squareSize);
-            return medians;
+            ColorChannelData<double> measured = new();
+            measured.Red = BPD.GetMeasuredValue(RGBImages.Red, squareSize);
+            measured.Green = BPD.GetMeasuredValue(RGBImages.Green, squareSize);
+            measured.Blue = BPD.GetMeasuredValue(RGBImages.Blue, squareSize);
+            return measured;
         }
 
-        // The median at each of the four positions of the 2x2 color tile over the measured square, in reading order
-        // (top-left, top-right, bottom-left, bottom-right). The reported color pattern is not used, so the result
+        // The measured value at each of the four positions of the 2x2 color tile over the measured square, in reading
+        // order (top-left, top-right, bottom-left, bottom-right). The reported color pattern is not used, so the result
         // shows where the colors really are. Sensitivity test only.
-        public static double[] GetPositionMedians(HydroColorRawImageData rawImage)
+        public static double[] GetPositionValues(HydroColorRawImageData rawImage)
         {
             UInt16[,] data = new UInt16[rawImage.ImageHeight, rawImage.RowStride / 2];
             Buffer.BlockCopy(rawImage.RawImagePixelData, 0, data, 0, rawImage.ImageHeight * rawImage.RowStride);
 
-            // The same square as GetMedianPixelValues, in tiles (one tile is 2x2 raw pixels)
+            // The same square as GetMeasuredPixelValues, in tiles (one tile is 2x2 raw pixels)
             int tileRows = rawImage.ImageHeight / 2;
             int tileCols = rawImage.ImageWidth / 2;
             int squareSize = (int)(Math.Min(tileRows, tileCols) * MeasuredSquareFraction);
@@ -282,7 +286,7 @@ namespace HydroColor.Services
             int startCol = tileCols / 2 - squareSize / 2;
             int endCol = tileCols / 2 + squareSize / 2;
 
-            double[] medians = new double[4];
+            double[] measured = new double[4];
             for (int position = 0; position < 4; position++)
             {
                 int rowOffset = position / 2;
@@ -297,12 +301,12 @@ namespace HydroColor.Services
                         pixels[i++] = data[2 * row + rowOffset, 2 * col + colOffset];
                     }
                 }
-                medians[position] = InterpolatedMedian(pixels);
+                measured[position] = MiddleHalfMean(pixels);
             }
-            return medians;
+            return measured;
         }
 
-        public double GetMedian(UInt16[,] Data, int PixelSquareSize)
+        public double GetMeasuredValue(UInt16[,] Data, int PixelSquareSize)
         {
             int startRow = Data.GetLength(0) / 2 - PixelSquareSize / 2;
             int endRow = Data.GetLength(0) / 2 + PixelSquareSize / 2;
@@ -319,15 +323,17 @@ namespace HydroColor.Services
                     pixels[i++] = Data[row, col];
                 }
             }
-            return InterpolatedMedian(pixels);
+            return MiddleHalfMean(pixels);
         }
 
-        // Median of whole-number values, interpolated to a fraction of a count.
-        // Each value v stands for the range v-0.5 to v+0.5; the median is the point that splits the pixels in half,
-        // placed proportionally inside the range of the value where the halfway point falls.
-        // Never more than 0.5 from the ordinary median; equals v exactly when all pixels are v.
-        // Works for any number of pixels, even or odd.
-        private static double InterpolatedMedian(UInt16[] values)
+        // The value that stands for one color in the measured square: the mean of the middle half of the
+        // pixels, leaving out the brightest and the darkest quarter. Like a median it ignores glint, foam and
+        // dark specks.
+        //
+        // Why not a median: some cameras deliver raw values bunched on a coarse grid (an iPhone SE, tested
+        // 2026-12-22, has most red pixels on values about 28 counts apart). A median can only land on a
+        // bunch, which made red and blue scatter by about 1%. An average over the middle half is not affected.
+        private static double MiddleHalfMean(UInt16[] values)
         {
             int n = values.Length;
             if (n == 0)
@@ -337,14 +343,14 @@ namespace HydroColor.Services
 
             Array.Sort(values);
 
-            double half = n / 2.0;
-            UInt16 v = values[(int)Math.Ceiling(half) - 1];   // the value where the halfway point falls
-
-            int firstIndex = Array.IndexOf(values, v);         // number of pixels below v
-            int lastIndex = Array.LastIndexOf(values, v);
-            int countAtV = lastIndex - firstIndex + 1;
-
-            return v - 0.5 + (half - firstIndex) / countAtV;
+            int lower = (int)(n * (1 - MiddleFraction) / 2);
+            int upper = n - lower;
+            long sum = 0;
+            for (int i = lower; i < upper; i++)
+            {
+                sum += values[i];
+            }
+            return (double)sum / (upper - lower);
         }
     }
 }

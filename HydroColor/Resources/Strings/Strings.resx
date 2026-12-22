@@ -267,6 +267,21 @@
   <data name="CollectData_LongitudeAbbreviation" xml:space="preserve">
     <value>Lon:</value>
   </data>
+  <data name="CollectData_LowLightContinueButton" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="CollectData_LowLightDiscardButton" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="CollectData_LowLightMessage_1" xml:space="preserve">
+    <value>These images are dark (brightest color below {0}% of the camera's range):</value>
+  </data>
+  <data name="CollectData_LowLightMessage_2" xml:space="preserve">
+    <value>The measurement may be less accurate. Would you like to continue?</value>
+  </data>
+  <data name="CollectData_LowLightTitle" xml:space="preserve">
+    <value>Low Light</value>
+  </data>
   <data name="CollectData_MeasurementNameMessage" xml:space="preserve">
     <value>Leave blank to continue without naming.</value>
   </data>

@@ -413,6 +413,22 @@ namespace HydroColor.ViewModels
                     return;
                 }
 
+                // Warn when an image is dark; the user may continue or discard the measurement. Continue is the
+                // second button, so dismissing the alert by accident (a tap outside it on Android) does not discard.
+                List<string> dark = DarkImages((Strings.CollectData_GrayCardDisplayName, GrayCardImageData),
+                    (Strings.CollectData_SkyDisplayName, SkyImageData), (Strings.CollectData_WaterDisplayName, WaterImageData));
+                if (dark.Count > 0)
+                {
+                    bool discard = await Shell.Current.CurrentPage.DisplayAlertAsync(Strings.CollectData_LowLightTitle,
+                        $"{string.Format(Strings.CollectData_LowLightMessage_1, LowLightPercent)}\n\n{string.Join("\n", dark)}\n\n{Strings.CollectData_LowLightMessage_2}",
+                        Strings.CollectData_LowLightDiscardButton, Strings.CollectData_LowLightContinueButton);
+                    if (discard)
+                    {
+                        ResetImageCapture();
+                        return;
+                    }
+                }
+
                 string measurementName = await Shell.Current.CurrentPage.DisplayPromptAsync(Strings.CollectData_MeasurementNameTitle, Strings.CollectData_MeasurementNameMessage);
                 if (measurementName == null) // cancel pressed
                 {
@@ -447,6 +463,29 @@ namespace HydroColor.ViewModels
                 await Shell.Current.CurrentPage.DisplayAlertAsync(Strings.CollectData_IncompleteImagesTitle, Strings.CollectData_IncompleteImagesMessage, Strings.CollectData_IncompleteImagesDismissButton);
             }
 
+        }
+
+        // An image whose brightest color is below this percent of the camera's range brings up the low light
+        // warning. A single dim color in a well-exposed image (red over clear water, for example) does not.
+        const double LowLightPercent = 10;
+
+        // One line for each dark image, with the level of its brightest color, for example "Water: 6%"
+        static List<string> DarkImages(params (string Name, HydroColorImageCaptureModel Image)[] images)
+        {
+            List<string> lines = new();
+            foreach ((string name, HydroColorImageCaptureModel image) in images)
+            {
+                if (image.PercentOfRange == null || image.PercentOfRange.Length == 0)
+                {
+                    continue;
+                }
+                double brightest = image.PercentOfRange.Max();
+                if (brightest < LowLightPercent)
+                {
+                    lines.Add($"{name}: {Math.Max(0, Math.Round(brightest))}%");
+                }
+            }
+            return lines;
         }
 
         // True when every image reports the same camera, Bayer pattern and raw image size

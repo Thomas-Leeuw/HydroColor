@@ -509,7 +509,52 @@ namespace HydroColor.Resources.Strings {
                 return ResourceManager.GetString("CollectData_LongitudeAbbreviation", resourceCulture);
             }
         }
-        
+
+        /// <summary>
+        ///   Looks up a localized string similar to Continue.
+        /// </summary>
+        internal static string CollectData_LowLightContinueButton {
+            get {
+                return ResourceManager.GetString("CollectData_LowLightContinueButton", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Discard.
+        /// </summary>
+        internal static string CollectData_LowLightDiscardButton {
+            get {
+                return ResourceManager.GetString("CollectData_LowLightDiscardButton", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to These images are dark (brightest color below {0}% of the camera&apos;s range):.
+        /// </summary>
+        internal static string CollectData_LowLightMessage_1 {
+            get {
+                return ResourceManager.GetString("CollectData_LowLightMessage_1", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The measurement may be less accurate. Would you like to continue?.
+        /// </summary>
+        internal static string CollectData_LowLightMessage_2 {
+            get {
+                return ResourceManager.GetString("CollectData_LowLightMessage_2", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Low Light.
+        /// </summary>
+        internal static string CollectData_LowLightTitle {
+            get {
+                return ResourceManager.GetString("CollectData_LowLightTitle", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Leave blank to continue without naming..
         /// </summary>

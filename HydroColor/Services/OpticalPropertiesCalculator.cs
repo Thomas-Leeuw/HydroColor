@@ -45,9 +45,9 @@ namespace HydroColor.Services
             ColorChannelData<double> RelativeLightLevel = new();
 
             // From Leeuw and Boss 2018
-            RelativeLightLevel.Red =   (ImageData.MedianPixelValue.Red   - ImageData.BlackLevel.Red)   / (ImageData.ExposureTime * ImageData.SensorSensitivity);
-            RelativeLightLevel.Green = (ImageData.MedianPixelValue.Green - ImageData.BlackLevel.Green) / (ImageData.ExposureTime * ImageData.SensorSensitivity);
-            RelativeLightLevel.Blue =  (ImageData.MedianPixelValue.Blue  - ImageData.BlackLevel.Blue)  / (ImageData.ExposureTime * ImageData.SensorSensitivity);
+            RelativeLightLevel.Red =   (ImageData.MeasuredPixelValue.Red   - ImageData.BlackLevel.Red)   / (ImageData.ExposureTime * ImageData.SensorSensitivity);
+            RelativeLightLevel.Green = (ImageData.MeasuredPixelValue.Green - ImageData.BlackLevel.Green) / (ImageData.ExposureTime * ImageData.SensorSensitivity);
+            RelativeLightLevel.Blue =  (ImageData.MeasuredPixelValue.Blue  - ImageData.BlackLevel.Blue)  / (ImageData.ExposureTime * ImageData.SensorSensitivity);
 
             RelativeLightLevel.Red   = RelativeLightLevel.Red   >= 0 ? RelativeLightLevel.Red   : 0;
             RelativeLightLevel.Green = RelativeLightLevel.Green >= 0 ? RelativeLightLevel.Green : 0;

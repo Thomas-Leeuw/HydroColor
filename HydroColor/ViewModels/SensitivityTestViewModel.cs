@@ -394,7 +394,7 @@ namespace HydroColor.ViewModels
                 // The same processing as a measurement image
                 HydroColorImageCaptureModel image = new()
                 {
-                    MedianPixelValue = BayerPatternDemosaic.GetMedianPixelValues(raw),
+                    MeasuredPixelValue = BayerPatternDemosaic.GetMeasuredPixelValues(raw),
                     BlackLevel = raw.BlackLevel,
                     ExposureTime = raw.ExposureTime,
                     SensorSensitivity = raw.SensorSensitivity
@@ -411,9 +411,9 @@ namespace HydroColor.ViewModels
                     CameraId = raw.CameraId,
                     Counts = new()
                     {
-                        Red = image.MedianPixelValue.Red - image.BlackLevel.Red,
-                        Green = image.MedianPixelValue.Green - image.BlackLevel.Green,
-                        Blue = image.MedianPixelValue.Blue - image.BlackLevel.Blue
+                        Red = image.MeasuredPixelValue.Red - image.BlackLevel.Red,
+                        Green = image.MeasuredPixelValue.Green - image.BlackLevel.Green,
+                        Blue = image.MeasuredPixelValue.Blue - image.BlackLevel.Blue
                     },
                     LightLevel = lightLevel
                 };
@@ -422,7 +422,7 @@ namespace HydroColor.ViewModels
 
                 // The brightest color as a percent of the sensor's range, from the same function and the same white level
                 // that a measurement uses to accept or reject an image
-                double? fraction = BayerPatternDemosaic.HighestSignalFraction(image.MedianPixelValue, raw.BlackLevel, raw.WhiteLevel);
+                double? fraction = BayerPatternDemosaic.HighestSignalFraction(image.MeasuredPixelValue, raw.BlackLevel, raw.WhiteLevel);
                 if (fraction != null)
                 {
                     step.PercentOfRange = 100 * fraction.Value;
@@ -445,9 +445,9 @@ namespace HydroColor.ViewModels
                 if (iso == null && raw.BayerFilterPattern != BayerFilterType.Unknown)
                 {
                     string pattern = raw.BayerFilterPattern.ToString();   // the name lists the colors in reading order
-                    double[] medians = BayerPatternDemosaic.GetPositionMedians(raw);
+                    double[] measured = BayerPatternDemosaic.GetPositionValues(raw);
                     step.Pattern = pattern;
-                    step.PositionCounts = medians.Select((median, i) => median -
+                    step.PositionCounts = measured.Select((value, i) => value -
                         (pattern[i] == 'R' ? raw.BlackLevel.Red : pattern[i] == 'B' ? raw.BlackLevel.Blue : raw.BlackLevel.Green)).ToArray();
                     step.CameraInfo = d?.Items.Where(i => CameraInfoLabels.Contains(i.Key)).ToList();
                 }
