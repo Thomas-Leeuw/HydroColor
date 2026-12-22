@@ -16,9 +16,30 @@ namespace HydroColor.ViewModels
     // Sensitivity test (camera diagnostics mode only). Takes a series of raw images of a steady, evenly lit
     // target with the ISO and exposure time set by the app, and reports whether the computed light level
     // stays the same. Each image is processed with the same functions as a measurement.
+    //
+    // The test checks what a measurement relies on. A measurement always uses the camera's lowest ISO, so the
+    // images are taken there: a reference at the level a measurement aims at, and a sweep of signal levels made
+    // by stepping the exposure time. A second, shorter set at a higher ISO repeats some of the signal levels at
+    // shorter exposure times; comparing the two sets measures an error in the exposure time, which is judged
+    // on its own and taken out of the signal sweep.
     public partial class SensitivityTestViewModel : ObservableObject
     {
         const string Instructions = "Fill the square with a steady, evenly lit target (a gray card in daylight or open shade, not under mains-powered lamps). Keep the phone still, then press Start.";
+
+        const double ReferencePercent = 60;        // the level a measurement aims at (brightest color, percent of range)
+        const double LongestSeconds = 0.5;         // the longest exposure, as in a measurement
+        const double HigherIsoFactor = 4;          // the ISO of the short exposures, as a multiple of the lowest ISO
+        const double JudgedFloorPercent = 10;      // a color is judged where its own level is between these
+        const double JudgedCeilingPercent = 90;
+        // The lowest judged step is aimed a little above the floor, so that it does not land just under it
+        static readonly double[] SweepPercents = { 2, 5, 12, 20, 40, 60, 75, 85 };
+        static readonly double[] TimingPercents = { 12, 20, 40, 60, 75 };
+
+        // A timing error smaller than this, at half the reference exposure time, is treated as none: no offset is
+        // reported and nothing is taken out of the signal sweep. Below it the fit mostly shows a difference in
+        // response between the two ISO values, which in dim light turns into a large number of microseconds.
+        // That false error was 0.1 to 0.25% on an iPhone SE and a Pixel 6 (2026-12-22).
+        const double SmallestTimingErrorPercent = 0.5;
 
         // The diagnostics lines that describe the camera and sensor (not the settings of one image), printed at the
         // bottom of the results. The names must match those used by the camera code on each platform.
@@ -65,6 +86,7 @@ namespace HydroColor.ViewModels
             public string Label;
             public double RequestedISO = double.NaN;
             public double RequestedSeconds = double.NaN;
+            public double AimedPercent = double.NaN;             // the signal level aimed at; pairs the two sets of images
             public double UsedSensitivity;
             public double UsedSeconds;
             public ColorChannelData<double> Counts = new();      // above the black level
@@ -210,121 +232,103 @@ namespace HydroColor.ViewModels
 
             List<TestStep> steps = new();
             string rangeNote = "";
-            double? analogISOLimit = null;
             string stopReason = null;   // why the test did not run to the end; goes into the results
 
             try
             {
                 ManualExposureLimits limits = CamControl.GetManualExposureLimits();
-                analogISOLimit = limits.MaxAnalogISO;
 
-                // Reference image with automatic exposure, to find how bright the target is.
+                // Meter image with automatic exposure, to find how bright the target is, as a measurement does.
                 // It is taken even on a phone that cannot run the rest of the test, so that the results
                 // still hold the color pattern check and the camera's values.
                 StatusText = "Measuring the target...";
                 CamControl.RestoreAutoExposure();
                 await Task.Delay(1500, ct);
-                TestStep reference = await CaptureStep("AUTO", null, null, ct);
-                steps.Add(reference);
+                TestStep meter = await CaptureStep("AUTO", null, null, ct);
+                steps.Add(meter);
 
-                if (!limits.Supported)
+                if (!limits.Supported || limits.MinISO <= 0)
                 {
                     stopReason = "This phone does not let the app set the ISO and exposure time, so the test cannot run.";
                     StatusText = stopReason;
                     return;
                 }
-
-                // ISO x exposure time that puts the brightest color at about 30% of the sensor range
-                double product = reference.UsedSensitivity * reference.UsedSeconds;
-                if (reference.PercentOfRange > 0)
+                if (!(meter.PercentOfRange > 0) || !(meter.UsedSensitivity > 0) || !(meter.UsedSeconds > 0))
                 {
-                    product *= Math.Clamp(30 / reference.PercentOfRange, 0.1, 10);
-                }
-
-                double minSeconds = limits.MinExposureSeconds;
-                double maxSeconds = Math.Min(limits.MaxExposureSeconds, 0.25);
-                double isoLow = Math.Max(limits.MinISO, product / maxSeconds);
-                double isoHigh = Math.Min(limits.MaxISO, product / minSeconds);
-                if (!(isoHigh > isoLow))
-                {
-                    stopReason = "The target is too bright or too dark for this test.";
+                    stopReason = "The target could not be measured (it is too dark, or the phone reports no white level).";
                     StatusText = stopReason;
                     return;
                 }
-                if (isoLow > limits.MinISO * 1.01 || isoHigh < limits.MaxISO * 0.99)
+
+                // As in a measurement: the camera's lowest ISO, and the exposure time that puts the brightest
+                // color at the reference level
+                double iso = limits.MinISO;
+                double minSeconds = limits.MinExposureSeconds;
+                double maxSeconds = Math.Min(limits.MaxExposureSeconds, LongestSeconds);
+                double wantedSeconds = meter.UsedSeconds * (meter.UsedSensitivity / iso) * (ReferencePercent / meter.PercentOfRange);
+                if (wantedSeconds < minSeconds)
+                {
+                    stopReason = "The target is too bright for this test.";
+                    StatusText = stopReason;
+                    return;
+                }
+                double referenceSeconds = Math.Min(wantedSeconds, maxSeconds);
+                double expectedPercent = ReferencePercent * referenceSeconds / wantedSeconds;
+                if (expectedPercent < 20)
+                {
+                    stopReason = "The target is too dark for this test.";
+                    StatusText = stopReason;
+                    return;
+                }
+                if (expectedPercent < ReferencePercent - 5)
                 {
                     rangeNote = string.Format(CultureInfo.InvariantCulture,
-                        "In this light the sweep covers ISO {0:F0} to {1:F0} of the phone's {2:F0} to {3:F0}.",
-                        isoLow, isoHigh, limits.MinISO, limits.MaxISO);
+                        "In this light the reference image reaches only about {0:F0}% of range at the longest exposure ({1:0.##} s).",
+                        expectedPercent, referenceSeconds);
                 }
 
-                // ISO sweep: ISO x exposure time is kept constant, so the signal should stay about the same
-                List<double> isoValues = new();
-                for (int i = 0; i < 10; i++)
-                {
-                    isoValues.Add(isoLow * Math.Pow(isoHigh / isoLow, i / 9.0));
-                }
-                if (limits.MaxAnalogISO is double analogLimit && analogLimit > isoLow && analogLimit < isoHigh)
-                {
-                    isoValues.Add(analogLimit);
-                    isoValues.Sort();
-                }
+                // Reference image: the level a measurement aims at
+                StatusText = "Reference image...";
+                TestStep referenceStep = await CaptureStep("REF", iso, referenceSeconds, ct);
+                referenceStep.AimedPercent = ReferencePercent;
+                steps.Add(referenceStep);
 
-                for (int i = 0; i < isoValues.Count; i++)
+                // Signal sweep at the lowest ISO: the exposure time is stepped to give each signal level
+                for (int i = 0; i < SweepPercents.Length; i++)
                 {
-                    StatusText = $"ISO sweep: image {i + 1} of {isoValues.Count}";
-                    steps.Add(await CaptureStep("ISO", isoValues[i], product / isoValues[i], ct));
-                }
-
-                // Exposure sweep: ISO is fixed and the exposure time is stepped. The steps are signal levels (percent of
-                // range, brightest color), scaled from the level measured in the first ISO step. 1 and 2 show the
-                // error at low signal; 85 and 95 are above the levels a measurement uses, and show where the sensor
-                // stops being linear.
-                double[] targetPercents = { 1, 2, 5, 10, 20, 30, 45, 75, 85, 95 };
-                double measuredPercent = steps.First(s => s.Label == "ISO").PercentOfRange;
-                if (!(measuredPercent > 0))
-                {
-                    measuredPercent = 30;   // white level not reported: assume the aim was met
-                }
-
-                double fixedISO = Math.Max(isoLow, targetPercents.Max() / measuredPercent * product / maxSeconds);
-                if (fixedISO <= isoHigh)
-                {
-                    for (int i = 0; i < targetPercents.Length; i++)
+                    double seconds = referenceSeconds * SweepPercents[i] / ReferencePercent;
+                    if (SweepPercents[i] == ReferencePercent || seconds < minSeconds || seconds > maxSeconds)
                     {
-                        double seconds = targetPercents[i] / measuredPercent * product / fixedISO;
+                        continue;
+                    }
+                    StatusText = $"Signal sweep: image {i + 1} of {SweepPercents.Length}";
+                    TestStep step = await CaptureStep("SWEEP", iso, seconds, ct);
+                    step.AimedPercent = SweepPercents[i];
+                    steps.Add(step);
+                }
+
+                // The same signal levels at a higher ISO, where they need shorter exposure times.
+                // Comparing the two sets shows an error in the exposure time (see FitExposureOffset).
+                double higherISO = Math.Min(iso * HigherIsoFactor, limits.MaxAnalogISO ?? limits.MaxISO);
+                if (higherISO >= iso * 1.5)
+                {
+                    for (int i = 0; i < TimingPercents.Length; i++)
+                    {
+                        double seconds = referenceSeconds * TimingPercents[i] / ReferencePercent * iso / higherISO;
                         if (seconds < minSeconds || seconds > maxSeconds)
                         {
                             continue;
                         }
-                        StatusText = $"Exposure sweep: image {i + 1} of {targetPercents.Length}";
-                        steps.Add(await CaptureStep("EXP", fixedISO, seconds, ct));
+                        StatusText = $"Short exposures: image {i + 1} of {TimingPercents.Length}";
+                        TestStep step = await CaptureStep("SHORT", higherISO, seconds, ct);
+                        step.AimedPercent = TimingPercents[i];
+                        steps.Add(step);
                     }
                 }
 
-                // Second exposure sweep at a high ISO, where the same signal levels need much shorter exposure times.
-                // It is judged as the "Short exposure" check. With the first sweep it also shows whether an error at
-                // short times is in the exposure time (the same time at both ISO) or in the black level (the same
-                // counts at both ISO).
-                double highISO = Math.Min(isoHigh, limits.MaxAnalogISO ?? fixedISO * 8);
-                if (fixedISO <= isoHigh && highISO >= fixedISO * 1.5)
-                {
-                    double[] shortPercents = { 5, 10, 20, 30, 45, 65 };
-                    for (int i = 0; i < shortPercents.Length; i++)
-                    {
-                        double seconds = shortPercents[i] / measuredPercent * product / highISO;
-                        if (seconds < minSeconds || seconds > maxSeconds)
-                        {
-                            continue;
-                        }
-                        StatusText = $"Short exposure sweep: image {i + 1} of {shortPercents.Length}";
-                        steps.Add(await CaptureStep("EXP2", highISO, seconds, ct));
-                    }
-                }
-
-                // The first ISO step again, to see whether the light changed during the test
-                StatusText = "Repeating the first image...";
-                steps.Add(await CaptureStep("REPEAT", isoValues[0], product / isoValues[0], ct));
+                // The reference image again, to see whether the light changed during the test
+                StatusText = "Repeating the reference image...";
+                steps.Add(await CaptureStep("REPEAT", iso, referenceSeconds, ct));
 
                 StatusText = "Test complete. " + Instructions;
             }
@@ -350,7 +354,7 @@ namespace HydroColor.ViewModels
 
                 // Results are written even when no image was taken, so that a phone that cannot run the test
                 // still gives a report with the reason
-                ResultsText = BuildResults(steps, rangeNote, analogISOLimit, stopReason);
+                ResultsText = BuildResults(steps, rangeNote, stopReason);
                 System.Diagnostics.Debug.WriteLine("HydroColor sensitivity test\n" + ResultsText);
                 IsRunning = false;
             }
@@ -480,34 +484,69 @@ namespace HydroColor.ViewModels
             }
         }
 
-        // Straight-line fit of signal (mean of the three colors, counts above black) against the reported exposure
-        // time, over the steps of one sweep at the signal levels a measurement uses. Returns the time at which the
-        // line reaches zero signal, and the same offset in counts; null when there are too few steps.
-        static (int Images, double ZeroSeconds, double ZeroCounts)? FitExposureOffset(IEnumerable<TestStep> sweep)
+        // A step's three light levels (red, green, blue)
+        static double[] Levels(TestStep s) => new[] { s.LightLevel.Red, s.LightLevel.Green, s.LightLevel.Blue };
+
+        // Each color's own level as a percent of the sensor's range. PercentOfRange is that of the brightest color.
+        static double[] ColorPercents(TestStep s)
         {
-            List<(double t, double c)> points = sweep.Where(s => s.PercentOfRange >= 4 && s.PercentOfRange <= 70)
-                .Select(s => (t: s.UsedSeconds, c: (s.Counts.Red + s.Counts.Green + s.Counts.Blue) / 3)).ToList();
+            double[] counts = { s.Counts.Red, s.Counts.Green, s.Counts.Blue };
+            double brightest = counts.Max();
+            return counts.Select(c => brightest > 0 ? s.PercentOfRange * c / brightest : double.NaN).ToArray();
+        }
+
+        // The exposure time offset in seconds: how much shorter (+) or longer (-) the real exposure is than the
+        // reported one. Each pair is the same signal level taken at the lowest ISO (long exposure) and at the
+        // higher ISO (short exposure). With an offset d, the ratio of the two light levels is
+        //     c * (1 - d * (1/tShort - 1/tLong))
+        // where c is the fixed difference between the two ISO values, which includes any error in the ISO the
+        // phone reports. A straight-line fit of the ratio against (1/tShort - 1/tLong) gives c and d.
+        // Null when there are fewer than three usable pairs.
+        static double? FitExposureOffset(List<(TestStep Long, TestStep Short)> pairs)
+        {
+            List<(double x, double y)> points = new();
+            foreach ((TestStep longStep, TestStep shortStep) in pairs)
+            {
+                double[] longPercents = ColorPercents(longStep), shortPercents = ColorPercents(shortStep);
+                double[] longLevels = Levels(longStep), shortLevels = Levels(shortStep);
+
+                // the colors that are above the judged floor in both images
+                List<double> ratios = new();
+                for (int c = 0; c < 3; c++)
+                {
+                    if (longPercents[c] >= JudgedFloorPercent && shortPercents[c] >= JudgedFloorPercent && longLevels[c] > 0)
+                    {
+                        ratios.Add(shortLevels[c] / longLevels[c]);
+                    }
+                }
+                if (ratios.Count > 0 && longStep.UsedSeconds > 0 && shortStep.UsedSeconds > 0)
+                {
+                    points.Add((1 / shortStep.UsedSeconds - 1 / longStep.UsedSeconds, ratios.Average()));
+                }
+            }
             if (points.Count < 3)
             {
                 return null;
             }
-            double meanT = points.Average(p => p.t), meanC = points.Average(p => p.c);
-            double spread = points.Sum(p => (p.t - meanT) * (p.t - meanT));
-            double slope = spread > 0 ? points.Sum(p => (p.t - meanT) * (p.c - meanC)) / spread : 0;
-            if (!(slope > 0))
+
+            double meanX = points.Average(p => p.x), meanY = points.Average(p => p.y);
+            double spread = points.Sum(p => (p.x - meanX) * (p.x - meanX));
+            if (!(spread > 0))
             {
                 return null;
             }
-            double intercept = meanC - slope * meanT;
-            return (points.Count, -intercept / slope, -intercept);
+            double slope = points.Sum(p => (p.x - meanX) * (p.y - meanY)) / spread;
+            double intercept = meanY - slope * meanX;
+            return intercept > 0 ? -slope / intercept : null;
         }
 
         // Builds the results text: the overall result and its checks first, then the details.
         // Everything above the table of all images is kept narrow enough to read on the phone.
-        static string BuildResults(List<TestStep> steps, string rangeNote, double? analogISOLimit, string stopReason)
+        static string BuildResults(List<TestStep> steps, string rangeNote, string stopReason)
         {
             CultureInfo inv = CultureInfo.InvariantCulture;
-            const double limitPercent = 2;
+            const double limitPercent = 2;         // the checks
+            const double steadyLimitPercent = 1;   // the light, between the reference image and its repeat
 
             // No image was taken: only the phone and the reason can be reported
             if (steps.Count == 0)
@@ -516,8 +555,9 @@ namespace HydroColor.ViewModels
                     + string.Join("\n", Wrap(stopReason ?? "No image was taken.")) + "\n";
             }
 
-            // Deviations are relative to the first step of the ISO sweep (or the automatic image if there is none)
-            TestStep reference = steps.FirstOrDefault(s => s.Label == "ISO") ?? steps[0];
+            // Deviations are relative to the reference image (or the automatic image if the test stopped before it)
+            TestStep reference = steps.FirstOrDefault(s => s.Label == "REF") ?? steps[0];
+            bool sweepStarted = reference.Label == "REF";
 
             // Deviation of each color from the same color in another step, in percent (red, green, blue)
             double[] Deviations(TestStep s, TestStep from) => new[]
@@ -527,40 +567,39 @@ namespace HydroColor.ViewModels
                 100 * (s.LightLevel.Blue / from.LightLevel.Blue - 1)
             };
 
-            // The exposure time offset: how much shorter (+) or longer (-) the real exposure is than the reported
-            // one. It is used only when the two exposure sweeps agree better in time than in counts; otherwise the
-            // offset is a black level effect, or was not measured, and nothing is corrected.
-            var longFit = FitExposureOffset(steps.Where(s => s.Label == "EXP"));
-            var shortFit = FitExposureOffset(steps.Where(s => s.Label == "EXP2"));
-            double offsetSeconds = 0;
-            if (longFit is (_, double longSeconds, double longCounts) && shortFit is (_, double shortSeconds, double shortCounts)
-                && longSeconds * shortSeconds > 0
-                && Math.Abs(Math.Log(shortSeconds / longSeconds)) < Math.Abs(Math.Log(shortCounts / longCounts)))
-            {
-                offsetSeconds = shortSeconds;   // the short sweep measures it best
-            }
-
-            // Deviation between two steps with the exposure time offset taken out, so that only the ISO is judged
-            double TimeFactor(TestStep s) => offsetSeconds != 0 && s.UsedSeconds > offsetSeconds
-                ? s.UsedSeconds / (s.UsedSeconds - offsetSeconds) : 1;
-            double[] IsoDeviations(TestStep s, TestStep from) => Deviations(s, from)
-                .Select(d => 100 * ((1 + d / 100) * TimeFactor(s) / TimeFactor(from) - 1)).ToArray();
-
-            // The largest deviation of each color over a set of steps; null when there are none
-            double[] LargestPerColor(IEnumerable<TestStep> rows, TestStep from, Func<TestStep, TestStep, double[]> deviations = null)
-            {
-                deviations ??= Deviations;
-                List<double[]> all = rows.Select(s => deviations(s, from)).ToList();
-                return all.Count == 0 ? null
-                    : Enumerable.Range(0, 3).Select(color => all.Select(d => d[color]).OrderByDescending(x => Math.Abs(x)).First()).ToArray();
-            }
-
-            // Only rows at the signal levels a measurement uses are judged
-            bool Counted(TestStep s) => s.PercentOfRange >= 4 && s.PercentOfRange <= 90;
             string RangeText(IEnumerable<double> values, string format) => values.Any()
                 ? string.Format(inv, "{0:" + format + "} to {1:" + format + "}", values.Min(), values.Max()) : "";
             // A value the image does not have is shown as a dash
             string Number(double value, string format) => double.IsNaN(value) ? "-" : value.ToString(format, inv);
+
+            // The exposure time offset, from the pairs of images at the same signal level and the two ISO values
+            List<TestStep> lowestIsoSteps = steps.Where(s => s.Label == "REF" || s.Label == "SWEEP").ToList();
+            List<(TestStep Long, TestStep Short)> pairs = steps.Where(s => s.Label == "SHORT")
+                .Select(shortStep => (Long: lowestIsoSteps.FirstOrDefault(l => l.AimedPercent == shortStep.AimedPercent), Short: shortStep))
+                .Where(pair => pair.Long != null).ToList();
+            double? offset = sweepStarted ? FitExposureOffset(pairs) : null;
+
+            // The timing error is judged at half the reference exposure time: a bright sky can need less time
+            // than the gray card. In percent; negative when the real exposure is shorter than reported.
+            double halfReference = reference.UsedSeconds / 2;
+            double? timingError = offset != null && halfReference > 0 ? -100 * offset.Value / halfReference : null;
+
+            // The offset that is reported and taken out of the signal sweep: none when the error is too small
+            // to be told from a difference between the two ISO values (see SmallestTimingErrorPercent)
+            double offsetSeconds = timingError != null && Math.Abs(timingError.Value) >= SmallestTimingErrorPercent ? offset.Value : 0;
+
+            // The signal sweep is judged against the average of the reference image and its repeat at the end,
+            // which halves the effect of a slow change in the light
+            TestStep repeat = steps.FirstOrDefault(s => s.Label == "REPEAT");
+            double[] referenceLevels = repeat == null ? Levels(reference)
+                : Levels(reference).Zip(Levels(repeat), (first, last) => (first + last) / 2).ToArray();
+
+            // Deviation of a step from the reference with the exposure time offset taken out, so that only the
+            // sensor's response to the signal level is judged
+            double TimeFactor(TestStep s) => offsetSeconds != 0 && s.UsedSeconds > 2 * Math.Abs(offsetSeconds)
+                ? s.UsedSeconds / (s.UsedSeconds - offsetSeconds) : 1;
+            double[] SignalDeviations(TestStep s) => Levels(s)
+                .Select((level, c) => 100 * (level / referenceLevels[c] * TimeFactor(s) / TimeFactor(reference) - 1)).ToArray();
 
             // ---------- The checks ----------
 
@@ -568,61 +607,64 @@ namespace HydroColor.ViewModels
             List<string> checks = new();
             bool anyFail = false, anyMissing = false;
 
-            // One row of the result table: the largest deviation of each color. A check that is not judged is marked "info".
-            void AddCheck(string what, double[] deviations, bool judged = true)
+            // One row of the result table: the largest deviation of each color. A color with no judged image
+            // is shown as a dash and does not count.
+            void AddCheck(string what, double[] deviations)
             {
-                if (deviations == null)
+                if (deviations == null || deviations.All(double.IsNaN))
                 {
-                    anyMissing |= judged;
+                    anyMissing = true;
                     checks.Add(string.Format(inv, checkRow, what, "", "", "", "not tested"));
                     return;
                 }
-                bool pass = deviations.All(d => Math.Abs(d) <= limitPercent);
-                anyFail |= judged && !pass;
+                bool pass = deviations.Where(d => !double.IsNaN(d)).All(d => Math.Abs(d) <= limitPercent);
+                anyFail |= !pass;
                 checks.Add(string.Format(inv, checkRow, what, Number(deviations[0], "+0.0;-0.0"), Number(deviations[1], "+0.0;-0.0"),
-                    Number(deviations[2], "+0.0;-0.0"), judged ? (pass ? "PASS" : "FAIL") : "info"));
+                    Number(deviations[2], "+0.0;-0.0"), pass ? "PASS" : "FAIL"));
             }
 
-            // ISO sweep. Steps above the hardware ISO limit are shown for information only: on a phone that reports
-            // the limit, automatic exposure is not expected to go above it.
-            List<TestStep> isoRows = steps.Where(s => s.Label == "ISO" && s != reference && Counted(s)).ToList();
-            List<TestStep> isoAbove = isoRows.Where(s => analogISOLimit is double analogLimit && s.RequestedISO > analogLimit * 1.001).ToList();
-            List<TestStep> isoCounted = isoRows.Except(isoAbove).ToList();
-            bool sweepStarted = steps.Any(s => s.Label == "ISO");
-            AddCheck(sweepStarted ? "ISO " + RangeText(isoCounted.Append(reference).Select(s => s.RequestedISO), "F0") : "ISO",
-                LargestPerColor(isoCounted, reference, IsoDeviations));
-            if (isoAbove.Count > 0)
+            // Signal level: each color is judged in the images where its own level is within the judged range,
+            // against the two reference images and with any exposure time offset taken out
+            double[] worst = { double.NaN, double.NaN, double.NaN };
+            List<double> judgedLevels = new();
+            foreach (TestStep s in steps.Where(s => s.Label == "SWEEP"))
             {
-                AddCheck("ISO " + RangeText(isoAbove.Select(s => s.RequestedISO), "F0") + ", above limit", LargestPerColor(isoAbove, reference, IsoDeviations), judged: false);
+                double[] percents = ColorPercents(s);
+                double[] d = SignalDeviations(s);
+                for (int c = 0; c < 3; c++)
+                {
+                    if (percents[c] >= JudgedFloorPercent && percents[c] <= JudgedCeilingPercent)
+                    {
+                        judgedLevels.Add(percents[c]);
+                        if (double.IsNaN(worst[c]) || Math.Abs(d[c]) > Math.Abs(worst[c]))
+                        {
+                            worst[c] = d[c];
+                        }
+                    }
+                }
             }
+            AddCheck("Signal level" + (judgedLevels.Count > 0 ? " " + RangeText(judgedLevels, "F0") + "%" : ""), sweepStarted ? worst : null);
 
-            // Exposure sweep, against its own step nearest 30% of range
-            List<TestStep> exposureSteps = steps.Where(s => s.Label == "EXP" && s.PercentOfRange > 0).ToList();
-            TestStep exposureMiddle = exposureSteps.Where(Counted).OrderBy(s => Math.Abs(s.PercentOfRange - 30)).FirstOrDefault();
-            string exposureRange = RangeText(exposureSteps.Where(Counted).Select(s => s.UsedSeconds * 1000), "0.##");
-            AddCheck("Exposure time" + (exposureRange == "" ? "" : " " + exposureRange + " ms"),
-                LargestPerColor(exposureSteps.Where(s => Counted(s) && s != exposureMiddle), exposureMiddle));
-
-            // Short exposure sweep (high ISO), against the same step as the exposure sweep. Absent when it did not run.
-            List<TestStep> shortSteps = steps.Where(s => s.Label == "EXP2" && Counted(s)).ToList();
-            if (shortSteps.Count > 0 && exposureMiddle != null)
+            // Exposure timing, at half the reference exposure time
+            if (timingError != null)
             {
-                AddCheck("Short exposure " + RangeText(shortSteps.Select(s => s.UsedSeconds * 1000), "0.##") + " ms",
-                    LargestPerColor(shortSteps, exposureMiddle));
+                bool pass = Math.Abs(timingError.Value) <= limitPercent;
+                anyFail |= !pass;
+                checks.Add(string.Format(inv, checkRow, "Exposure timing at " + (halfReference * 1000).ToString("G3", inv) + " ms",
+                    "", Number(timingError.Value, "+0.0;-0.0"), "", pass ? "PASS" : "FAIL"));
+            }
+            else
+            {
+                anyMissing = true;
+                checks.Add(string.Format(inv, checkRow, "Exposure timing", "", "", "", "not tested"));
             }
 
-            // The automatic-exposure image against the first manual one
-            TestStep automatic = steps.FirstOrDefault(s => s.Label == "AUTO");
-            AddCheck("Automatic against manual",
-                automatic != null && automatic != reference && Counted(automatic) ? Deviations(automatic, reference) : null);
-
-            // The first step again at the end: a difference means the light changed, which makes the run not valid
-            TestStep repeat = steps.FirstOrDefault(s => s.Label == "REPEAT");
+            // The reference image again at the end: a difference means the light changed, which makes the run not valid
             bool lightChanged = false;
             if (repeat != null)
             {
                 double[] d = Deviations(repeat, reference);
-                lightChanged = !d.All(x => Math.Abs(x) <= limitPercent);
+                lightChanged = !d.All(x => Math.Abs(x) <= steadyLimitPercent);
                 checks.Add(string.Format(inv, checkRow, "Light steady", Number(d[0], "+0.0;-0.0"), Number(d[1], "+0.0;-0.0"),
                     Number(d[2], "+0.0;-0.0"), lightChanged ? "CHANGED" : "PASS"));
             }
@@ -666,26 +708,6 @@ namespace HydroColor.ViewModels
                 : anyMissing ? ("INCOMPLETE", "Some checks could not be made.")
                 : ("PASS", "");
 
-            // iOS: where the baseline exposure starts to rise, which is where the sensor's own gain stops. Information only.
-            string baselineNote = null;
-            List<TestStep> baselineSteps = steps.Where(s => s.Label == "ISO" && !double.IsNaN(s.BaselineExposure))
-                .OrderBy(s => s.RequestedISO).ToList();
-            if (baselineSteps.Count > 1)
-            {
-                TestStep lowest = baselineSteps[0];
-                TestStep highest = baselineSteps[^1];
-                // The first step whose baseline exposure is clearly above the step before it (0 when there is none)
-                int rise = Enumerable.Range(1, baselineSteps.Count - 1)
-                    .FirstOrDefault(i => baselineSteps[i].BaselineExposure - baselineSteps[i - 1].BaselineExposure > 0.05);
-
-                baselineNote = rise == 0
-                    ? string.Format(inv, "Baseline exposure does not rise up to ISO {0:F0}: its effect on sensitivity was not tested, repeat in dimmer light.", highest.RequestedISO)
-                    : Math.Abs(lowest.UsedSensitivity / highest.UsedSensitivity - 1) < 0.01
-                        ? string.Format(inv, "Baseline exposure already raised at ISO {0:F0}, the lowest tested; sensitivity used: {1:F1}.", lowest.RequestedISO, highest.UsedSensitivity)
-                        : string.Format(inv, "Baseline exposure rises between ISO {0:F0} and {1:F0}; sensitivity used above: {2:F1}.",
-                            baselineSteps[rise - 1].RequestedISO, baselineSteps[rise].RequestedISO, highest.UsedSensitivity);
-            }
-
             // ---------- The text ----------
 
             StringBuilder text = new();
@@ -716,27 +738,30 @@ namespace HydroColor.ViewModels
                 text.AppendLine(check);
             }
             text.AppendLine();
-            Paragraph(string.Format(inv, "Limit {0:F0}%.{1}", limitPercent, isoAbove.Count > 0 ? " \"info\" rows do not affect the result." : ""));
-            Paragraph("Valid only for the ISO and exposure times listed. Repeat in brighter or dimmer light for others.");
+            Paragraph(string.Format(inv, "Limit {0:F0}% ({1:F0}% for the light).", limitPercent, steadyLimitPercent));
+            Paragraph("Images are at the phone's lowest ISO, as in a measurement. Valid only for the signal levels and exposure times listed. Repeat in brighter or dimmer light for others.");
 
             Section("NOTES");
-            // The highest ISO the sensor reaches with its own (analog) gain, when the phone reports it
-            Paragraph(analogISOLimit is double limit
-                ? string.Format(inv, "Hardware ISO limit: {0:F0}. Above it the phone adds gain by other means.", limit)
-                : "Hardware ISO limit: not reported by this phone.");
+            if (sweepStarted)
+            {
+                Paragraph(string.Format(inv, "Lowest ISO: {0:F0}. Reference exposure: {1:0.###} ms.", reference.RequestedISO, reference.UsedSeconds * 1000));
+            }
             if (rangeNote != "")
             {
                 Paragraph(rangeNote);
             }
-            if (offsetSeconds != 0)
+            if (timingError != null)
             {
-                Paragraph(string.Format(inv, "Exposure is about {0:F0} microseconds {1} than the phone reports: more than {2:F0}% error below about {3:0.#} ms. The ISO lines are corrected for it.",
-                    Math.Abs(offsetSeconds) * 1e6, offsetSeconds > 0 ? "shorter" : "longer", limitPercent,
-                    Math.Abs(offsetSeconds) * 1000 / (limitPercent / 100)));
-            }
-            if (baselineNote != null)
-            {
-                Paragraph(baselineNote);
+                if (offsetSeconds != 0)
+                {
+                    Paragraph(string.Format(inv, "Exposure is about {0:F0} microseconds {1} than the phone reports: more than {2:F0}% error below about {3:0.##} ms. The signal level check has this taken out.",
+                        Math.Abs(offsetSeconds) * 1e6, offsetSeconds > 0 ? "shorter" : "longer", limitPercent,
+                        Math.Abs(offsetSeconds) * 1000 / (limitPercent / 100)));
+                }
+                else
+                {
+                    Paragraph(string.Format(inv, "No exposure timing error found at these exposure times (below {0:0.#}%).", SmallestTimingErrorPercent));
+                }
             }
             if (!sameCamera)
             {
@@ -767,18 +792,21 @@ namespace HydroColor.ViewModels
                 }
             }
 
-            // The exposure-sweep steps below and above the levels a measurement uses. The counts are shown because
-            // at low signal a steady offset of a count or two points to the black level.
-            List<TestStep> edgeSteps = exposureSteps.Where(s => s.PercentOfRange < 4 || s.PercentOfRange >= 70).ToList();
-            if (exposureMiddle != null && edgeSteps.Count > 0)
+            // The signal sweep steps below and above the judged levels. The counts are shown because at low
+            // signal a steady offset of a count or two points to the black level.
+            List<TestStep> edgeSteps = steps.Where(s => s.Label == "SWEEP"
+                && (s.PercentOfRange < JudgedFloorPercent || s.PercentOfRange > JudgedCeilingPercent)).ToList();
+            if (sweepStarted && edgeSteps.Count > 0)
             {
                 const string edgeRow = "{0,6} {1,6} {2,6} {3,6}  {4,6} {5,6} {6,6}";
                 Section("LOW AND HIGH SIGNAL (information only)");
-                text.AppendLine(string.Format(inv, "Exposure sweep against its {0:F0}% step:", exposureMiddle.PercentOfRange));
+                text.AppendLine(offsetSeconds != 0
+                    ? "Signal sweep against the reference images, timing error taken out:"
+                    : "Signal sweep against the reference images:");
                 text.AppendLine(string.Format(inv, edgeRow, "%range", "Red", "Green", "Blue", "Dev R", "Dev G", "Dev B"));
                 foreach (TestStep s in edgeSteps)
                 {
-                    double[] d = Deviations(s, exposureMiddle);
+                    double[] d = SignalDeviations(s);
                     text.AppendLine(string.Format(inv, edgeRow, Number(s.PercentOfRange, "F1"),
                         Number(s.Counts.Red, "F0"), Number(s.Counts.Green, "F0"), Number(s.Counts.Blue, "F0"),
                         Number(d[0], "+0.0;-0.0"), Number(d[1], "+0.0;-0.0"), Number(d[2], "+0.0;-0.0")));
@@ -788,7 +816,7 @@ namespace HydroColor.ViewModels
             Section("ALL IMAGES");
             text.AppendLine("Set = asked for, Used = reported by the camera.");
             text.AppendLine("Red, Green, Blue = counts above black. Level = light level.");
-            text.AppendLine("Dev = percent from the first ISO step.");
+            text.AppendLine("Dev = percent from the reference image (REF), as measured.");
             text.AppendLine();
 
             // The baseline exposure column is shown only when the phone reports one (iOS)
@@ -802,10 +830,6 @@ namespace HydroColor.ViewModels
             foreach (TestStep s in steps)
             {
                 string flag = s.PercentOfRange < 1 ? "LOW SIGNAL. " : s.PercentOfRange > 90 ? "NEAR SATURATION. " : "";
-                if (analogISOLimit is double hardwareLimit && s.RequestedISO > hardwareLimit * 1.001)
-                {
-                    flag = "ABOVE HARDWARE ISO LIMIT. " + flag;
-                }
                 if (s.CameraId != steps[0].CameraId)
                 {
                     flag = $"CAMERA {s.CameraId}. " + flag;

@@ -208,8 +208,35 @@ namespace HydroColor.ViewModels
             WaterThumbnailImage = ImageSource.FromFile("water_icon.png");
         }
 
+        // Images of a measurement the user discarded. Shell passes old page parameters again each time the
+        // page is returned to (https://github.com/dotnet/maui/issues/10294), so without this a discarded
+        // image would come back when the next image is taken.
+        readonly HashSet<HydroColorImageCaptureModel> _discardedImages = new();
+
+        // True when the image was discarded earlier and has been passed to the page again
+        bool IsDiscarded(HydroColorImageCaptureModel image) => image != null && _discardedImages.Contains(image);
+
+        // Clears the three images for good
+        void DiscardMeasurement()
+        {
+            foreach (HydroColorImageCaptureModel image in new[] { GrayCardImageData, SkyImageData, WaterImageData })
+            {
+                if (image != null)
+                {
+                    _discardedImages.Add(image);
+                }
+            }
+            ResetImageCapture();
+        }
+
         partial void OnGrayCardImageDataChanged(HydroColorImageCaptureModel value)
         {
+            if (IsDiscarded(value))
+            {
+                GrayCardImageData = null;
+                return;
+            }
+
             if (value != null)
             {
                 GrayCardThumbnailImage = ImageSource.FromStream(() => new MemoryStream(GrayCardImageData.JpegImage));
@@ -224,6 +251,12 @@ namespace HydroColor.ViewModels
         }
         partial void OnWaterImageDataChanged(HydroColorImageCaptureModel value)
         {
+            if (IsDiscarded(value))
+            {
+                WaterImageData = null;
+                return;
+            }
+
             if (value != null)
             {
                 WaterThumbnailImage = ImageSource.FromStream(() => new MemoryStream(WaterImageData.JpegImage));
@@ -238,6 +271,12 @@ namespace HydroColor.ViewModels
         }
         partial void OnSkyImageDataChanged(HydroColorImageCaptureModel value)
         {
+            if (IsDiscarded(value))
+            {
+                SkyImageData = null;
+                return;
+            }
+
             if (value != null)
             {
                 SkyThumbnailImage = ImageSource.FromStream(() => new MemoryStream(SkyImageData.JpegImage));
@@ -424,7 +463,7 @@ namespace HydroColor.ViewModels
                         Strings.CollectData_LowLightDiscardButton, Strings.CollectData_LowLightContinueButton);
                     if (discard)
                     {
-                        ResetImageCapture();
+                        DiscardMeasurement();
                         return;
                     }
                 }
