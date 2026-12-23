@@ -306,6 +306,70 @@ namespace HydroColor.Services
             return measured;
         }
 
+        // Looks for the bands that a flickering lamp leaves in an image. The sensor is read one row after another,
+        // so under a light that flickers each row catches a different part of the flicker: the rows of the measured
+        // square differ in brightness and the columns do not. Uneven lighting and noise affect both alike.
+        // Returns how much more the rows vary than the columns, in percent of the signal above black, after a
+        // straight-line trend is taken out of each. Zero when the rows vary no more than the columns.
+        // Sensitivity test only.
+        public static double GetBandStrength(HydroColorRawImageData rawImage)
+        {
+            byte[] bytes = rawImage.RawImagePixelData;
+
+            // The same square as GetMeasuredPixelValues, in tiles (one tile is 2x2 raw pixels)
+            int tileRows = rawImage.ImageHeight / 2;
+            int tileCols = rawImage.ImageWidth / 2;
+            int squareSize = (int)(Math.Min(tileRows, tileCols) * MeasuredSquareFraction);
+            int startRow = tileRows / 2 - squareSize / 2;
+            int endRow = tileRows / 2 + squareSize / 2;
+            int startCol = tileCols / 2 - squareSize / 2;
+            int endCol = tileCols / 2 + squareSize / 2;
+
+            // A tile holds one red, two green and one blue pixel, so its sum does not depend on the color pattern
+            double[] rowMeans = new double[endRow - startRow + 1];
+            double[] colMeans = new double[endCol - startCol + 1];
+            for (int row = startRow; row <= endRow; row++)
+            {
+                int upper = 2 * row * rawImage.RowStride;
+                int lower = upper + rawImage.RowStride;
+                for (int col = startCol; col <= endCol; col++)
+                {
+                    int offset = 4 * col;   // two pixels of two bytes for each tile
+                    double tile = BitConverter.ToUInt16(bytes, upper + offset) + BitConverter.ToUInt16(bytes, upper + offset + 2)
+                                + BitConverter.ToUInt16(bytes, lower + offset) + BitConverter.ToUInt16(bytes, lower + offset + 2);
+                    rowMeans[row - startRow] += tile / colMeans.Length;
+                    colMeans[col - startCol] += tile / rowMeans.Length;
+                }
+            }
+
+            double black = rawImage.BlackLevel.Red + 2 * rawImage.BlackLevel.Green + rawImage.BlackLevel.Blue;
+            double rows = SpreadAboutTrend(rowMeans, black);
+            double columns = SpreadAboutTrend(colMeans, black);
+            return rows > columns ? Math.Sqrt(rows * rows - columns * columns) : 0;
+        }
+
+        // The spread of the values about their straight-line trend, in percent of their mean above black
+        static double SpreadAboutTrend(double[] values, double black)
+        {
+            int n = values.Length;
+            double meanX = (n - 1) / 2.0, meanY = values.Average();
+            double sxx = 0, sxy = 0;
+            for (int i = 0; i < n; i++)
+            {
+                sxx += (i - meanX) * (i - meanX);
+                sxy += (i - meanX) * (values[i] - meanY);
+            }
+            double slope = sxx > 0 ? sxy / sxx : 0;
+
+            double sum = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double d = values[i] - meanY - slope * (i - meanX);
+                sum += d * d;
+            }
+            return meanY > black ? 100 * Math.Sqrt(sum / n) / (meanY - black) : double.NaN;
+        }
+
         public double GetMeasuredValue(UInt16[,] Data, int PixelSquareSize)
         {
             int startRow = Data.GetLength(0) / 2 - PixelSquareSize / 2;

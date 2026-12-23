@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:viewmodels="clr-namespace:HydroColor.ViewModels"
+             xmlns:models="clr-namespace:HydroColor.Models"
              xmlns:converters="clr-namespace:HydroColor.Converters"
              xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
              xmlns:views="clr-namespace:HydroColor.Views"
@@ -38,44 +39,118 @@
     <Grid RowDefinitions="auto,*" BackgroundColor="Black">
     <controls:PageHeader Grid.Row="0" Title="Sensitivity Test"/>
 
-    <Grid Grid.Row="1" BackgroundColor="Black" RowDefinitions="240,auto,auto,*" RowSpacing="8" Padding="10">
+    <Grid Grid.Row="1" BackgroundColor="Black" RowDefinitions="240,*" RowSpacing="10" Padding="10">
 
-        <controls:CameraPreview
-            x:Name="cameraPreview"
-            Grid.Row="0"
-            WidthRequest="180"
-            HeightRequest="240"
-            HorizontalOptions="Center"
-            LayoutFinished="{Binding CameraPreviewLayoutFinished}"
-            CameraControl="{Binding CamControl}"/>
+        <!-- The camera preview on the left; the status and the buttons beside it -->
+        <Grid Grid.Row="0" ColumnDefinitions="180,*" ColumnSpacing="10">
 
-        <!-- The square that is measured, as on the capture page -->
-        <Border Grid.Row="0"
-                StrokeThickness="{OnPlatform 4, iOS=4, Android=2}"
-                VerticalOptions="Center"
+            <controls:CameraPreview
+                x:Name="cameraPreview"
+                Grid.Column="0"
+                WidthRequest="180"
+                HeightRequest="240"
                 HorizontalOptions="Center"
-                WidthRequest="{Binding Source={x:Reference cameraPreview}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType=controls:CameraPreview}"
-                HeightRequest="{Binding Source={x:Reference cameraPreview}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType=controls:CameraPreview}"
-                BackgroundColor="Transparent"
-                Stroke="White"/>
+                LayoutFinished="{Binding CameraPreviewLayoutFinished}"
+                CameraControl="{Binding CamControl}"/>
 
-        <Label Grid.Row="1" Text="{Binding StatusText}" FontSize="13" TextColor="White"/>
+            <!-- The square that is measured, as on the capture page -->
+            <Border Grid.Column="0"
+                    StrokeThickness="{OnPlatform 4, iOS=4, Android=2}"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Center"
+                    WidthRequest="{Binding Source={x:Reference cameraPreview}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType=controls:CameraPreview}"
+                    HeightRequest="{Binding Source={x:Reference cameraPreview}, Path=Width, Converter={StaticResource CameraBoxOverlayWidthConverter}, x:DataType=controls:CameraPreview}"
+                    BackgroundColor="Transparent"
+                    Stroke="White"/>
 
-        <HorizontalStackLayout Grid.Row="2" Spacing="10" HorizontalOptions="Center">
-            <Button Text="Start" Command="{Binding StartCommand}"/>
-            <Button Text="Cancel" Command="{Binding CancelCommand}"/>
-            <Button Text="Copy" Command="{Binding CopyCommand}"/>
-            <Button Text="Email" Command="{Binding EmailCommand}"/>
-        </HorizontalStackLayout>
+            <Grid Grid.Column="1" RowDefinitions="*,auto" RowSpacing="8">
+                <Label Grid.Row="0" Text="{Binding StatusText}" FontSize="13" TextColor="White" VerticalOptions="Start"/>
 
-        <ScrollView Grid.Row="3" Orientation="Both">
-            <Label Text="{Binding ResultsText}"
-                   FontFamily="{OnPlatform Android=monospace, iOS=Menlo}"
-                   FontSize="10"
-                   TextColor="White"
-                   WidthRequest="2000"
-                   HorizontalOptions="Start"
-                   LineBreakMode="WordWrap"/>
+                <Grid Grid.Row="1" ColumnDefinitions="*,*" RowDefinitions="auto,auto" ColumnSpacing="8" RowSpacing="8">
+                    <Button Text="Start" Command="{Binding StartCommand}" Padding="6,8" FontSize="13"/>
+                    <Button Grid.Column="1" Text="Cancel" Command="{Binding CancelCommand}" Padding="6,8" FontSize="13"/>
+                    <Button Grid.Row="1" Text="Copy" Command="{Binding CopyCommand}" Padding="6,8" FontSize="13"/>
+                    <Button Grid.Row="1" Grid.Column="1" Text="Email" Command="{Binding EmailCommand}" Padding="6,8" FontSize="13"/>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- The results of the last run: the result, the checks, the notes, the two charts, then the tables.
+             Copy and Email send the same results as one text. -->
+        <ScrollView Grid.Row="1" IsVisible="{Binding HasResults}">
+            <VerticalStackLayout Spacing="14">
+
+                <Border BackgroundColor="{Binding Results.ResultColor}" StrokeThickness="0" Padding="12,8">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="8"/>
+                    </Border.StrokeShape>
+                    <VerticalStackLayout Spacing="2">
+                        <Label Text="{Binding Results.Result}" FontSize="20" FontAttributes="Bold" TextColor="White"/>
+                        <Label Text="{Binding Results.Explanation}" IsVisible="{Binding Results.HasExplanation}" FontSize="13" TextColor="White"/>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- The checks. A check with one value for all colors shows it across the three color columns. -->
+                <VerticalStackLayout Spacing="5" IsVisible="{Binding Results.HasChecks}">
+                    <Grid ColumnDefinitions="*,40,40,40,84">
+                        <Label Text="Largest deviation, %" FontSize="11" TextColor="#AAAAAA"/>
+                        <Label Grid.Column="1" Text="Red" FontSize="11" TextColor="#AAAAAA" HorizontalTextAlignment="End"/>
+                        <Label Grid.Column="2" Text="Green" FontSize="11" TextColor="#AAAAAA" HorizontalTextAlignment="End"/>
+                        <Label Grid.Column="3" Text="Blue" FontSize="11" TextColor="#AAAAAA" HorizontalTextAlignment="End"/>
+                    </Grid>
+
+                    <VerticalStackLayout Spacing="5" BindableLayout.ItemsSource="{Binding Results.Checks}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="models:SensitivityCheckRow">
+                                <Grid ColumnDefinitions="*,40,40,40,84">
+                                    <Label Text="{Binding Name}" FontSize="13" TextColor="White"/>
+                                    <Label Grid.Column="1" Text="{Binding Red}" FontSize="13" TextColor="White" HorizontalTextAlignment="End"/>
+                                    <Label Grid.Column="2" Text="{Binding Green}" FontSize="13" TextColor="White" HorizontalTextAlignment="End"/>
+                                    <Label Grid.Column="3" Text="{Binding Blue}" FontSize="13" TextColor="White" HorizontalTextAlignment="End"/>
+                                    <Label Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding Single}" FontSize="13" TextColor="White" HorizontalTextAlignment="Center"/>
+                                    <Label Grid.Column="4" Text="{Binding Result}" TextColor="{Binding ResultColor}" FontSize="13"
+                                           FontAttributes="Bold" HorizontalTextAlignment="End"/>
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <Label Text="{Binding Results.LimitsText}" FontSize="11" TextColor="#AAAAAA"/>
+                </VerticalStackLayout>
+
+                <Label Text="{Binding Results.NotesText}" IsVisible="{Binding Results.HasNotes}" FontSize="13" TextColor="White"/>
+
+                <VerticalStackLayout Spacing="4" IsVisible="{Binding Results.HasSignalChart}">
+                    <Label Text="Pixel value: light level deviation from the reference" FontSize="14" FontAttributes="Bold" TextColor="White"/>
+                    <GraphicsView Drawable="{Binding Results.SignalChart}" HeightRequest="190" InputTransparent="True"/>
+                    <Label Text="Each dot is one color in one image, plotted at that color's pixel value. The light level deviation should be zero at every pixel value. Rings: the reference image, which is zero by definition. Shaded: the range the test judges, 10% to 90%. Dashed: the 2% limit."
+                           FontSize="11" TextColor="#AAAAAA"/>
+                </VerticalStackLayout>
+
+                <!-- Where on the exposure time axis the reported exposure time can be trusted -->
+                <VerticalStackLayout Spacing="4" IsVisible="{Binding Results.HasTimingBar}">
+                    <Label Text="Exposure time" FontSize="14" FontAttributes="Bold" TextColor="White"/>
+                    <GraphicsView Drawable="{Binding Results.TimingBar}" HeightRequest="{Binding Results.TimingBarHeight}" InputTransparent="True"/>
+                    <Label Text="Green: the exposure time is within 2%. Red: it is off by more than 2%. Amber: it could not be measured. Gray: not tested in this light. White mark: this run's reference exposure. Curve: how far off the exposure time is at each exposure. Dashed: the 2% limit."
+                           FontSize="11" TextColor="#AAAAAA"/>
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="4" IsVisible="{Binding Results.HasDetails}">
+                    <Label Text="Details" FontSize="14" FontAttributes="Bold" TextColor="White"/>
+                    <ScrollView Orientation="Horizontal">
+                        <Label Text="{Binding Results.DetailsText}"
+                               FontFamily="{OnPlatform Android=monospace, iOS=Menlo}"
+                               FontSize="10"
+                               TextColor="White"
+                               WidthRequest="2000"
+                               HorizontalOptions="Start"
+                               LineBreakMode="WordWrap"/>
+                    </ScrollView>
+                </VerticalStackLayout>
+
+                <Label Text="{Binding Results.DeviceText}" FontSize="11" TextColor="#AAAAAA"/>
+
+            </VerticalStackLayout>
         </ScrollView>
 
     </Grid>

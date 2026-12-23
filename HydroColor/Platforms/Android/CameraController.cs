@@ -157,8 +157,8 @@ namespace HydroColor.Platforms.Android
                 }
 
                 // Check if camera supports RAW images
-                if (!characteristics.Get(
-                        CameraCharacteristics.RequestAvailableCapabilities).ToArray<int>().Contains(
+                if (!ReadArray<int>(characteristics.Get(
+                        CameraCharacteristics.RequestAvailableCapabilities)).Contains(
                         (int)RequestAvailableCapabilities.Raw))
                 {
                     continue;
@@ -432,7 +432,7 @@ namespace HydroColor.Platforms.Android
             try
             {
                 float nearestFocus = (float)mCharacteristics.Get(CameraCharacteristics.LensInfoMinimumFocusDistance);
-                int[] focusModes = mCharacteristics.Get(CameraCharacteristics.ControlAfAvailableModes).ToArray<int>();
+                int[] focusModes = ReadArray<int>(mCharacteristics.Get(CameraCharacteristics.ControlAfAvailableModes));
                 if (nearestFocus <= 0 || !focusModes.Contains((int)ControlAFMode.Off))
                 {
                     return false;
@@ -524,7 +524,7 @@ namespace HydroColor.Platforms.Android
                     try { mPreviewIso = (int)lastPreview.Get(CaptureResult.SensorSensitivity); } catch { }
                     try { mPreviewExposureNanoseconds = (long)lastPreview.Get(CaptureResult.SensorExposureTime); } catch { }
                     try { mPreviewExposureState = Describe(lastPreview.Get(CaptureResult.ControlAeState), "inactive", "searching", "converged", "locked", "flash required", "precapture"); } catch { }
-                    try { mPreviewMeteringRegion = string.Join(" ", lastPreview.Get(CaptureResult.ControlAeRegions).ToArray<MeteringRectangle>().Select(m => m.ToString())); } catch { }
+                    try { mPreviewMeteringRegion = string.Join(" ", ReadArray<MeteringRectangle>(lastPreview.Get(CaptureResult.ControlAeRegions)).Select(m => m.ToString())); } catch { }
                 }
 
                 // If the preview keeps running after this capture, the lens stays at infinity for the next one
@@ -640,8 +640,8 @@ namespace HydroColor.Platforms.Android
         {
             ManualExposureLimits limits = new();
 
-            limits.Supported = mCharacteristics.Get(CameraCharacteristics.RequestAvailableCapabilities)
-                .ToArray<int>().Contains((int)RequestAvailableCapabilities.ManualSensor);
+            limits.Supported = ReadArray<int>(mCharacteristics.Get(CameraCharacteristics.RequestAvailableCapabilities))
+                .Contains((int)RequestAvailableCapabilities.ManualSensor);
             if (!limits.Supported)
             {
                 return limits;
@@ -942,7 +942,7 @@ namespace HydroColor.Platforms.Android
             });
             d.Add("Sensor pixel mode", () => OperatingSystem.IsAndroidVersionAtLeast(31) ? Describe(r.Get(CaptureResult.SensorPixelMode), "default", "maximum resolution") : null);
             d.Add("Black level, fixed", () => $"{blackLevel.GetOffsetForIndex(0, 0)} {blackLevel.GetOffsetForIndex(1, 0)} {blackLevel.GetOffsetForIndex(0, 1)} {blackLevel.GetOffsetForIndex(1, 1)}");
-            d.Add("Black level, this capture", () => r.Get(CaptureResult.SensorDynamicBlackLevel)?.ToArray<float>());
+            d.Add("Black level, this capture", () => ReadArray<float>(r.Get(CaptureResult.SensorDynamicBlackLevel)));
             d.Add("Optical black regions", () => c.Get(CameraCharacteristics.SensorOpticalBlackRegions));
             d.Add("White level, fixed", () => c.Get(CameraCharacteristics.SensorInfoWhiteLevel));
             d.Add("White level, this capture", () => r.Get(CaptureResult.SensorDynamicWhiteLevel));
@@ -958,7 +958,7 @@ namespace HydroColor.Platforms.Android
             d.Add("Preview ISO", () => mPreviewIso > 0 ? mPreviewIso.ToString() : null);
             d.Add("Preview exposure time (ns)", () => mPreviewExposureNanoseconds > 0 ? mPreviewExposureNanoseconds.ToString() : null);
             d.Add("Aperture (f-number)", () => r.Get(CaptureResult.LensAperture));
-            d.Add("Available apertures", () => c.Get(CameraCharacteristics.LensInfoAvailableApertures)?.ToArray<float>());
+            d.Add("Available apertures", () => ReadArray<float>(c.Get(CameraCharacteristics.LensInfoAvailableApertures)));
             d.Add("Lens filter density", () => r.Get(CaptureResult.LensFilterDensity));
             d.Add("Focal length (mm)", () => r.Get(CaptureResult.LensFocalLength));
             d.Add("Focus distance (1/m)", () => r.Get(CaptureResult.LensFocusDistance));
@@ -970,7 +970,7 @@ namespace HydroColor.Platforms.Android
             d.Add("Hot pixel mode", () => Describe(r.Get(CaptureResult.HotPixelMode), "off", "fast", "high quality"));
             d.Add("Noise reduction mode", () => Describe(r.Get(CaptureResult.NoiseReductionMode), "off", "fast", "high quality", "minimal", "zero shutter lag"));
             // noise profile: one (S, O) pair per colour position
-            d.Add("Noise profile", () => string.Join(" ", r.Get(CaptureResult.SensorNoiseProfile).ToArray<global::Android.Util.Pair>().Select(p => $"({((double)p.First).ToString("G4", System.Globalization.CultureInfo.InvariantCulture)}, {((double)p.Second).ToString("G4", System.Globalization.CultureInfo.InvariantCulture)})")));
+            d.Add("Noise profile", () => string.Join(" ", ReadArray<global::Android.Util.Pair>(r.Get(CaptureResult.SensorNoiseProfile)).Select(p => $"({((double)p.First).ToString("G4", System.Globalization.CultureInfo.InvariantCulture)}, {((double)p.Second).ToString("G4", System.Globalization.CultureInfo.InvariantCulture)})")));
 
             try
             {
@@ -981,6 +981,20 @@ namespace HydroColor.Platforms.Android
             }
 
             return d;
+        }
+
+        // Reads a Java array into a managed one. The Java array's wrapper is kept alive until the copy is finished:
+        // without that, a garbage collection during the copy can release the Java array while it is still being
+        // read, which crashes the app (seen 2026-12-22 in the "Noise profile" line during the sensitivity test).
+        static T[] ReadArray<T>(Java.Lang.Object javaArray)
+        {
+            if (javaArray == null)
+            {
+                return null;
+            }
+            T[] result = javaArray.ToArray<T>();
+            System.GC.KeepAlive(javaArray);
+            return result;
         }
 
         // Shows a camera code with its meaning, for example "2 (converged)"
